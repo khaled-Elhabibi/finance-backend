@@ -36,7 +36,12 @@ public class ReceiptExceptionHandler {
 
     @ExceptionHandler(ReceiptStorageException.class)
     ResponseEntity<ErrorResponse> storageFailed(ReceiptStorageException e) {
-        log.error("Saving receipt failed", e);
-        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(new ErrorResponse("Could not save the receipt."));
+        log.error("Receipt storage failed", e);
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(new ErrorResponse(e.userMessage()));
+    }
+
+    @ExceptionHandler(ReceiptNotFoundException.class)
+    ResponseEntity<ErrorResponse> notFound(ReceiptNotFoundException e) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorResponse(e.getMessage()));
     }
 }
