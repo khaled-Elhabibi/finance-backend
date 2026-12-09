@@ -75,10 +75,10 @@ Flyway creates the tables on the backend's first start.
 
 ### Bucket access
 
-The `finance-backend` service account needs to create objects (uploads, backups) and read them (receipt images):
+The `finance-backend` service account needs to create objects (uploads, backups), read them (receipt images) and delete them (an image whose database row could not be saved is removed again). `roles/storage.objectUser` covers all three:
 
 ```bash
-gcloud storage buckets add-iam-policy-binding gs://personal_finance_tracke --member=serviceAccount:finance-backend@meesbar-staging.iam.gserviceaccount.com --role=roles/storage.objectViewer
+gcloud storage buckets add-iam-policy-binding gs://personal_finance_tracke --member=serviceAccount:finance-backend@meesbar-staging.iam.gserviceaccount.com --role=roles/storage.objectUser
 ```
 
 ### Backups
@@ -88,6 +88,8 @@ gcloud storage buckets add-iam-policy-binding gs://personal_finance_tracke --mem
 ```
 15 3 * * * /opt/finance/backend/ops/backup-db.sh
 ```
+
+Run it once by hand the same way (`sudo -u postgres /opt/finance/backend/ops/backup-db.sh`) and check that the dump shows up with `gcloud storage ls gs://personal_finance_tracke/db-backups/`. Cron mails failures to the local user, so a silent nightly failure is only noticed by looking at that folder.
 
 Old dumps are not deleted yet. To restore a dump into an empty `finance` database:
 
