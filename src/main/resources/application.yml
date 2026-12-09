@@ -4,6 +4,12 @@ spring:
   # Git-ignored local overrides (GCS bucket, key file). Optional.
   config:
     import: optional:file:./application-local.yml
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/finance}
+    username: ${DB_USERNAME:finance}
+    password: ${DB_PASSWORD:finance}
+  flyway:
+    locations: classpath:db/migration
   servlet:
     multipart:
       # Above the 10 MB receipt limit so oversize files get our own 400 message.
