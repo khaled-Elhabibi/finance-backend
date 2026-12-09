@@ -1,0 +1,33 @@
+[Unit]
+Description=Apache Tomcat (finance-backend)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=forking
+User=tomcat
+Group=tomcat
+UMask=0007
+Environment=UMASK=0007
+
+Environment=JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+Environment=CATALINA_HOME=/opt/tomcat
+Environment=CATALINA_BASE=/opt/tomcat
+Environment=CATALINA_PID=/opt/tomcat/temp/tomcat.pid
+Environment="CATALINA_OPTS=-Xms256m -Xmx768m -server -XX:+UseG1GC -Djava.security.egd=file:/dev/urandom"
+
+# App settings (DB_PASSWORD, APP_STORAGE_TYPE, RECEIPTS_BUCKET, ...).
+# Lives outside the WAR so the same build runs anywhere.
+EnvironmentFile=/etc/finance/finance.env
+
+ExecStart=/opt/tomcat/bin/startup.sh
+ExecStop=/opt/tomcat/bin/shutdown.sh 20 -force
+PIDFile=/opt/tomcat/temp/tomcat.pid
+
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=120
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target
