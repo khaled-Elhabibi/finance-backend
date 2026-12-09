@@ -1,6 +1,14 @@
 spring:
   application:
     name: finance-backend
+  # Git-ignored local overrides (GCS bucket, key file). Optional.
+  config:
+    import: optional:file:./application-local.yml
+  servlet:
+    multipart:
+      # Above the 10 MB receipt limit so oversize files get our own 400 message.
+      max-file-size: 11MB
+      max-request-size: 11MB
 
 server:
   port: 8080
@@ -8,6 +16,14 @@ server:
 app:
   cors:
     allowed-origins: http://localhost:5173
+  storage:
+    # local | gcs
+    type: ${APP_STORAGE_TYPE:local}
+    local-dir: ./data/receipts
+    bucket: ${RECEIPTS_BUCKET:}
+    gcs:
+      # Path to a service account JSON key. Empty = use the VM's attached service account.
+      credentials-file: ${GCS_CREDENTIALS_FILE:}
 
 management:
   endpoints:

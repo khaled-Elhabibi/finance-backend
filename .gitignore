@@ -31,3 +31,9 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Local secrets and settings (never commit) ###
+.secrets/
+application-local.yml
+data/
+.superpowers/
