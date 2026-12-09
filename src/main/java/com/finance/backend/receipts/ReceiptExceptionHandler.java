@@ -10,7 +10,11 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
-@RestControllerAdvice(assignableTypes = ReceiptController.class)
+/**
+ * Not limited to ReceiptController: multipart errors are thrown while the request body is parsed,
+ * before Spring knows which controller handles it, so a controller-scoped advice would never see them.
+ */
+@RestControllerAdvice
 public class ReceiptExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ReceiptExceptionHandler.class);
