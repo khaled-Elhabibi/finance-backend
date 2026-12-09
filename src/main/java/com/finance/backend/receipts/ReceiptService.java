@@ -5,10 +5,14 @@ import java.io.UncheckedIOException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -37,11 +41,15 @@ public class ReceiptService {
             "heic", "image/heic",
             "heif", "image/heic");
 
+    private static final Logger log = LoggerFactory.getLogger(ReceiptService.class);
+
     private final ReceiptStorage storage;
+    private final ReceiptRepository repository;
     private final Clock clock;
 
-    public ReceiptService(ReceiptStorage storage, Clock clock) {
+    public ReceiptService(ReceiptStorage storage, ReceiptRepository repository, Clock clock) {
         this.storage = storage;
+        this.repository = repository;
         this.clock = clock;
     }
 
@@ -58,13 +66,29 @@ public class ReceiptService {
         }
 
         UUID id = UUID.randomUUID();
-        Instant now = clock.instant();
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         var date = now.atZone(ZoneOffset.UTC);
         String key = String.format("receipts/%04d/%02d/%s.%s",
                 date.getYear(), date.getMonthValue(), id, EXTENSIONS.get(contentType));
 
         storage.store(key, contentType, readBytes(file));
-        return new ReceiptResponse(id, file.getOriginalFilename(), contentType, file.getSize(), now);
+        Receipt receipt = new Receipt(id, key, file.getOriginalFilename(), contentType, file.getSize(), now);
+        try {
+            repository.insert(receipt);
+        } catch (DataAccessException e) {
+            removeOrphan(key);
+            throw new ReceiptStorageException("Could not save the receipt.", e);
+        }
+        return new ReceiptResponse(id, receipt.fileName(), contentType, receipt.sizeBytes(), now);
+    }
+
+    /** The row could not be saved: take the image away again so it isn't left without one. */
+    private void removeOrphan(String key) {
+        try {
+            storage.delete(key);
+        } catch (RuntimeException e) {
+            log.error("Could not delete {} after its row failed to save; it is now orphaned", key, e);
+        }
     }
 
     private static String resolveContentType(MultipartFile file) {
