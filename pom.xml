@@ -13,6 +13,8 @@
 	<version>0.0.1-SNAPSHOT</version>
 	<name>finance-backend</name>
 	<description>Finance app backend</description>
+	<!-- Deployed as a WAR on an external Tomcat 11; still runs on its own with java -jar. -->
+	<packaging>war</packaging>
 	<properties>
 		<java.version>17</java.version>
 	</properties>
@@ -44,6 +46,19 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
+		<!-- The server's Tomcat provides these, so they stay out of WEB-INF/lib.
+		     Only Tomcat's own jars: marking spring-boot-starter-tomcat-runtime provided would also
+		     drop spring-boot-web-server, and the app then fails to start on Tomcat. -->
+		<dependency>
+			<groupId>org.apache.tomcat.embed</groupId>
+			<artifactId>tomcat-embed-core</artifactId>
+			<scope>provided</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.apache.tomcat.embed</groupId>
+			<artifactId>tomcat-embed-websocket</artifactId>
+			<scope>provided</scope>
+		</dependency>
 
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
@@ -74,6 +89,8 @@
 	</dependencies>
 
 	<build>
+		<!-- Fixed name so the pipeline always finds target/finance-backend.war. -->
+		<finalName>finance-backend</finalName>
 		<plugins>
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
