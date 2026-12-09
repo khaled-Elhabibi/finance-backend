@@ -1,0 +1,96 @@
+# finance-backend
+
+Spring Boot 4.2, Java 17, Maven. Receipt images live in a Google Cloud Storage bucket (or a local folder in dev). Receipt details live in PostgreSQL, with the schema managed by Flyway (`src/main/resources/db/migration`).
+
+## Run locally
+
+One-off database setup, using Homebrew Postgres:
+
+```bash
+brew services start postgresql@14
+```
+
+```bash
+psql postgres -c "create role finance login password 'finance'"
+```
+
+```bash
+createdb -O finance finance
+```
+
+Then:
+
+```bash
+./mvnw spring-boot:run
+```
+
+On startup Flyway applies any new migrations. With no `application-local.yml`, images are saved under `./data/receipts`.
+
+Tests start a throwaway Postgres with Testcontainers, so Docker must be running:
+
+```bash
+./mvnw test
+```
+
+## Settings
+
+| Variable | Default | What it is |
+| --- | --- | --- |
+| `DB_URL` | `jdbc:postgresql://localhost:5432/finance` | Database connection |
+| `DB_USERNAME` | `finance` | Database user |
+| `DB_PASSWORD` | `finance` | Database password (set a real one on the VM) |
+| `APP_STORAGE_TYPE` | `local` | `local` or `gcs` |
+| `RECEIPTS_BUCKET` | – | Bucket name when `gcs` |
+| `GCS_CREDENTIALS_FILE` | – | Service account key for local GCS use; leave empty on the VM |
+
+## On the VM
+
+### Postgres
+
+Install it from the OS packages. On Debian/Ubuntu it only listens on localhost by default:
+
+```bash
+sudo apt install postgresql
+```
+
+Create the role and database with a generated password:
+
+```bash
+DB_PASSWORD="$(openssl rand -base64 24)"; sudo -u postgres psql -c "create role finance login password '$DB_PASSWORD'"; echo "$DB_PASSWORD"
+```
+
+```bash
+sudo -u postgres createdb -O finance finance
+```
+
+Add the password to the backend's environment, next to the storage settings:
+
+```
+DB_PASSWORD=<the generated password>
+APP_STORAGE_TYPE=gcs
+RECEIPTS_BUCKET=personal_finance_tracke
+```
+
+Flyway creates the tables on the backend's first start.
+
+### Bucket access
+
+The `finance-backend` service account needs to create objects (uploads, backups) and read them (receipt images):
+
+```bash
+gcloud storage buckets add-iam-policy-binding gs://personal_finance_tracke --member=serviceAccount:finance-backend@meesbar-staging.iam.gserviceaccount.com --role=roles/storage.objectViewer
+```
+
+### Backups
+
+`ops/backup-db.sh` dumps the database and copies it to `gs://personal_finance_tracke/db-backups/finance-<UTC time>.dump`. Run it nightly from cron as a user that can run `pg_dump` for the database, for example in `sudo -u postgres crontab -e` (adjust the path):
+
+```
+15 3 * * * /opt/finance/backend/ops/backup-db.sh
+```
+
+Old dumps are not deleted yet. To restore a dump into an empty `finance` database:
+
+```bash
+pg_restore -d finance finance-20261209T031500Z.dump
+```
