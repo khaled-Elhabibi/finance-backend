@@ -2,14 +2,26 @@ package com.finance.backend.receipts;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.mock.web.MockMultipartFile;
 
 class ReceiptServiceTest {
@@ -18,7 +30,8 @@ class ReceiptServiceTest {
     private static final int MAX = 10 * 1024 * 1024;
 
     private final RecordingStorage storage = new RecordingStorage();
-    private final ReceiptService service = new ReceiptService(storage, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final ReceiptRepository repository = mock(ReceiptRepository.class);
+    private final ReceiptService service = new ReceiptService(storage, repository, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
     void rejectsEmptyFile() {
@@ -115,14 +128,205 @@ class ReceiptServiceTest {
         assertThat(stored.contentType()).isEqualTo("image/jpeg");
     }
 
+    @Test
+    void uploadInsertsRowWithSameIdAndKey() {
+        var file = new MockMultipartFile("file", "IMG.JPG", "image/jpeg", new byte[] {1, 2});
+
+        var response = service.upload(file);
+
+        var row = ArgumentCaptor.forClass(Receipt.class);
+        verify(repository).insert(row.capture());
+        assertThat(row.getValue()).isEqualTo(new Receipt(response.id(), "receipts/2026/12/" + response.id() + ".jpg",
+                "IMG.JPG", "image/jpeg", 2, NOW));
+    }
+
+    @Test
+    void insertFailureDeletesImageAndThrows() {
+        doThrow(new DataAccessResourceFailureException("db down")).when(repository).insert(any());
+        var file = new MockMultipartFile("file", "IMG.JPG", "image/jpeg", new byte[] {1});
+
+        assertThatThrownBy(() -> service.upload(file))
+                .isInstanceOf(ReceiptStorageException.class)
+                .hasMessage("Could not save the receipt.");
+        assertThat(storage.objects).isEmpty();
+        assertThat(storage.deleted).hasSize(1);
+    }
+
+    @Test
+    void insertFailureAndDeleteFailureStillThrowsStorageException() {
+        doThrow(new DataAccessResourceFailureException("db down")).when(repository).insert(any());
+        storage.failDeletes = true;
+        var file = new MockMultipartFile("file", "IMG.JPG", "image/jpeg", new byte[] {1});
+
+        assertThatThrownBy(() -> service.upload(file))
+                .isInstanceOf(ReceiptStorageException.class)
+                .hasMessage("Could not save the receipt.");
+    }
+
+    @Test
+    void storeFailureDoesNotInsert() {
+        storage.failStores = true;
+        var file = new MockMultipartFile("file", "IMG.JPG", "image/jpeg", new byte[] {1});
+
+        assertThatThrownBy(() -> service.upload(file)).isInstanceOf(ReceiptStorageException.class);
+        verify(repository, never()).insert(any());
+    }
+
+    @Test
+    void uploadedAtMatchesWhatTheDatabaseStores() {
+        var clock = Clock.fixed(Instant.parse("2026-12-09T10:15:30.123456789Z"), ZoneOffset.UTC);
+        var nanoService = new ReceiptService(storage, repository, clock);
+
+        var response = nanoService.upload(new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[] {1}));
+
+        assertThat(response.uploadedAt()).isEqualTo(Instant.parse("2026-12-09T10:15:30.123456Z"));
+    }
+
+    @Test
+    void listAsksForPageSizePlusOne() {
+        service.list(20, null);
+
+        verify(repository).findPage(null, 21);
+    }
+
+    @Test
+    void listReturnsTokenWhenMoreRows() {
+        List<Receipt> rows = rows(21);
+        when(repository.findPage(null, 21)).thenReturn(rows);
+
+        ReceiptPage page = service.list(20, null);
+
+        assertThat(page.items()).hasSize(20);
+        assertThat(page.items().get(19).id()).isEqualTo(rows.get(19).id());
+        assertThat(ReceiptCursor.decode(page.nextPageToken()))
+                .isEqualTo(new ReceiptCursor(rows.get(19).uploadedAt(), rows.get(19).id()));
+    }
+
+    @Test
+    void listOmitsTokenOnLastPage() {
+        when(repository.findPage(null, 21)).thenReturn(rows(5));
+
+        ReceiptPage page = service.list(20, null);
+
+        assertThat(page.items()).hasSize(5);
+        assertThat(page.nextPageToken()).isNull();
+    }
+
+    @Test
+    void listMapsRowsToResponses() {
+        Receipt r = rows(1).get(0);
+        when(repository.findPage(null, 21)).thenReturn(List.of(r));
+
+        assertThat(service.list(20, null).items()).containsExactly(
+                new ReceiptResponse(r.id(), r.fileName(), r.contentType(), r.sizeBytes(), r.uploadedAt()));
+    }
+
+    @Test
+    void pageSizeIsCappedAt100() {
+        service.list(500, null);
+
+        verify(repository).findPage(null, 101);
+    }
+
+    @Test
+    void rejectsPageSizeBelowOne() {
+        assertThatThrownBy(() -> service.list(0, null))
+                .isInstanceOf(InvalidReceiptException.class)
+                .hasMessage("Page size must be at least 1.");
+    }
+
+    @Test
+    void listPassesDecodedCursor() {
+        var cursor = new ReceiptCursor(NOW, UUID.randomUUID());
+
+        service.list(20, cursor.encode());
+
+        verify(repository).findPage(cursor, 21);
+    }
+
+    @Test
+    void listWrapsDataAccessErrors() {
+        when(repository.findPage(null, 21)).thenThrow(new DataAccessResourceFailureException("db down"));
+
+        assertThatThrownBy(() -> service.list(20, null))
+                .isInstanceOf(ReceiptStorageException.class)
+                .extracting(e -> ((ReceiptStorageException) e).userMessage())
+                .isEqualTo("Could not load receipts.");
+    }
+
+    @Test
+    void imageReadsByObjectKey() {
+        Receipt r = new Receipt(UUID.randomUUID(), "receipts/2026/12/x.png", "x.png", "image/png", 2, NOW);
+        when(repository.findById(r.id())).thenReturn(Optional.of(r));
+        storage.store("receipts/2026/12/x.png", "image/png", new byte[] {5, 6});
+
+        ReceiptImage image = service.image(r.id());
+
+        assertThat(image.contentType()).isEqualTo("image/png");
+        assertThat(image.data()).containsExactly(5, 6);
+    }
+
+    @Test
+    void imageUnknownIdThrowsNotFound() {
+        assertThatThrownBy(() -> service.image(UUID.randomUUID())).isInstanceOf(ReceiptNotFoundException.class);
+    }
+
+    @Test
+    void imageMissingObjectThrowsNotFound() {
+        Receipt r = new Receipt(UUID.randomUUID(), "receipts/2026/12/gone.png", "x.png", "image/png", 2, NOW);
+        when(repository.findById(r.id())).thenReturn(Optional.of(r));
+
+        assertThatThrownBy(() -> service.image(r.id())).isInstanceOf(ReceiptNotFoundException.class);
+    }
+
+    @Test
+    void imageWrapsDataAccessErrors() {
+        when(repository.findById(any())).thenThrow(new DataAccessResourceFailureException("db down"));
+
+        assertThatThrownBy(() -> service.image(UUID.randomUUID()))
+                .isInstanceOf(ReceiptStorageException.class)
+                .extracting(e -> ((ReceiptStorageException) e).userMessage())
+                .isEqualTo("Could not load receipts.");
+    }
+
+    private static List<Receipt> rows(int n) {
+        List<Receipt> rows = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            UUID id = UUID.randomUUID();
+            rows.add(new Receipt(id, "receipts/2026/12/" + id + ".jpg", "r" + i + ".jpg", "image/jpeg", 10 + i,
+                    NOW.minusSeconds(i)));
+        }
+        return rows;
+    }
+
     record Stored(String contentType, byte[] data) {}
 
     static class RecordingStorage implements ReceiptStorage {
         final Map<String, Stored> objects = new HashMap<>();
+        final List<String> deleted = new ArrayList<>();
+        boolean failStores;
+        boolean failDeletes;
 
         @Override
         public void store(String key, String contentType, byte[] data) {
+            if (failStores) {
+                throw new ReceiptStorageException("store failed", null);
+            }
             objects.put(key, new Stored(contentType, data));
+        }
+
+        @Override
+        public Optional<byte[]> read(String key) {
+            return Optional.ofNullable(objects.get(key)).map(Stored::data);
+        }
+
+        @Override
+        public void delete(String key) {
+            if (failDeletes) {
+                throw new ReceiptStorageException("delete failed", null);
+            }
+            deleted.add(key);
+            objects.remove(key);
         }
     }
 }

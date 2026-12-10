@@ -1,5 +1,7 @@
 package com.finance.backend.receipts;
 
+import java.util.Optional;
+
 import com.google.cloud.storage.BlobId;
 import com.google.cloud.storage.BlobInfo;
 import com.google.cloud.storage.Storage;
@@ -24,6 +26,27 @@ public class GcsReceiptStorage implements ReceiptStorage {
             storage.create(blob, data);
         } catch (StorageException e) {
             throw new ReceiptStorageException("Could not upload gs://" + bucket + "/" + key, e);
+        }
+    }
+
+    @Override
+    public Optional<byte[]> read(String key) {
+        try {
+            return Optional.of(storage.readAllBytes(BlobId.of(bucket, key)));
+        } catch (StorageException e) {
+            if (e.getCode() == 404) {
+                return Optional.empty();
+            }
+            throw new ReceiptStorageException("Could not read gs://" + bucket + "/" + key, e);
+        }
+    }
+
+    @Override
+    public void delete(String key) {
+        try {
+            storage.delete(BlobId.of(bucket, key));
+        } catch (StorageException e) {
+            throw new ReceiptStorageException("Could not delete gs://" + bucket + "/" + key, e);
         }
     }
 }

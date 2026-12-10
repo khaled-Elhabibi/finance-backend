@@ -5,15 +5,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
 
+import com.finance.backend.TestcontainersConfiguration;
+
 /** Runs a real server: multipart size limits are enforced by the container, not by MockMvc. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "app.storage.local-dir=${java.io.tmpdir}/finance-receipts-test")
+@Import(TestcontainersConfiguration.class)
 class ReceiptUploadLimitTest {
 
     @Value("${local.server.port}")
