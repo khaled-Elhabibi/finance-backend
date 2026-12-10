@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the finance PostgreSQL database to GCS (FIN-8)
+After=postgresql.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=postgres
+WorkingDirectory=/var/lib/postgresql
+ExecStart=/usr/local/bin/finance-backup-db.sh
