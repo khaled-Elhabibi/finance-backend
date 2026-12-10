@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly finance database backup (FIN-8)
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+Persistent=true
+RandomizedDelaySec=5m
+
+[Install]
+WantedBy=timers.target
