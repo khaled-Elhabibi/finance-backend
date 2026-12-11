@@ -33,7 +33,7 @@ class ReceiptRepositoryTest {
 
     @BeforeEach
     void clean() {
-        jdbc.sql("truncate receipts").update();
+        jdbc.sql("truncate receipts cascade").update();
     }
 
     @Test

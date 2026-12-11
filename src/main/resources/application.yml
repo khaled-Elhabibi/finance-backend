@@ -24,6 +24,9 @@ server:
     max-swallow-size: 32MB
 
 app:
+  transactions:
+    # ISO 4217 code the Add transaction form starts with (no user settings yet).
+    default-currency: ${DEFAULT_CURRENCY:EGP}
   cors:
     allowed-origins: http://localhost:5173
   storage:

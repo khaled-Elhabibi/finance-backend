@@ -17,7 +17,11 @@ import org.springframework.stereotype.Repository;
 public class ReceiptRepository {
 
     private static final String INSERT_COLUMNS = "id, object_key, file_name, content_type, size_bytes, uploaded_at";
-    private static final String COLUMNS = INSERT_COLUMNS + ", name, updated_at, image_replaced_at";
+    /** A receipt row with the transaction it was logged as, if any. */
+    private static final String SELECT = "select r.id, r.object_key, r.file_name, r.content_type, r.size_bytes,"
+            + " r.uploaded_at, r.name, r.updated_at, r.image_replaced_at,"
+            + " t.id as tx_id, t.total_amount as tx_total, t.currency as tx_currency"
+            + " from receipts r left join transactions t on t.receipt_id = r.id";
 
     private final JdbcClient jdbc;
 
@@ -37,7 +41,7 @@ public class ReceiptRepository {
     }
 
     public Optional<Receipt> findById(UUID id) {
-        return jdbc.sql("select " + COLUMNS + " from receipts where id = :id")
+        return jdbc.sql(SELECT + " where r.id = :id")
                 .param("id", id)
                 .query(ReceiptRepository::map)
                 .optional();
@@ -77,13 +81,13 @@ public class ReceiptRepository {
     /** Newest first. With a cursor, only receipts strictly after it in that order. */
     public List<Receipt> findPage(ReceiptCursor after, int limit) {
         if (after == null) {
-            return jdbc.sql("select " + COLUMNS + " from receipts order by uploaded_at desc, id desc limit :limit")
+            return jdbc.sql(SELECT + " order by r.uploaded_at desc, r.id desc limit :limit")
                     .param("limit", limit)
                     .query(ReceiptRepository::map)
                     .list();
         }
-        return jdbc.sql("select " + COLUMNS + " from receipts where (uploaded_at, id) < (:at, :id)"
-                        + " order by uploaded_at desc, id desc limit :limit")
+        return jdbc.sql(SELECT + " where (r.uploaded_at, r.id) < (:at, :id)"
+                        + " order by r.uploaded_at desc, r.id desc limit :limit")
                 .param("at", after.uploadedAt().atOffset(ZoneOffset.UTC))
                 .param("id", after.id())
                 .param("limit", limit)
@@ -115,6 +119,13 @@ public class ReceiptRepository {
                 rs.getObject("uploaded_at", OffsetDateTime.class).toInstant(),
                 rs.getString("name"),
                 instant(rs, "updated_at"),
-                instant(rs, "image_replaced_at"));
+                instant(rs, "image_replaced_at"),
+                linked(rs));
+    }
+
+    private static LinkedTransaction linked(ResultSet rs) throws SQLException {
+        UUID id = rs.getObject("tx_id", UUID.class);
+        return id == null ? null
+                : new LinkedTransaction(id, rs.getBigDecimal("tx_total"), rs.getString("tx_currency"));
     }
 }
