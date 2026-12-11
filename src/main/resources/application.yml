@@ -10,6 +10,11 @@ spring:
     password: ${DB_PASSWORD:finance}
   flyway:
     locations: classpath:db/migration
+  session:
+    # Sign-in sessions (FIN-18). The tables come from Flyway (V4), not from Spring Session.
+    timeout: 14d
+    jdbc:
+      initialize-schema: never
   servlet:
     multipart:
       # Above the 10 MB receipt limit so oversize files get our own 400 message.
@@ -18,12 +23,22 @@ spring:
 
 server:
   port: 8080
+  # Read the client IP from X-Forwarded-For (Caddy). "framework" also works when deployed as a WAR on Tomcat.
+  forward-headers-strategy: framework
   tomcat:
     # Read (and discard) the rest of an over-limit upload so the client still gets our 400 message
     # instead of a dropped connection. Larger bodies are still cut off.
     max-swallow-size: 32MB
 
 app:
+  auth:
+    # Off unless set, so a server that misses the setting stays closed. Locally: SIGNUP_ENABLED=true.
+    # Production stays off until each user only sees their own data (FIN-20).
+    signup-enabled: ${SIGNUP_ENABLED:false}
+    # Sign-ups allowed per client IP per rolling hour.
+    signups-per-ip-per-hour: 10
+    # The SESSION cookie is HttpOnly and SameSite=Lax (SessionCookieConfig); Secure once served over HTTPS (FIN-11).
+    session-cookie-secure: ${SESSION_COOKIE_SECURE:false}
   cors:
     allowed-origins: http://localhost:5173
   storage:

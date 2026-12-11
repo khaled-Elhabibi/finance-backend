@@ -18,10 +18,10 @@ psql postgres -c "create role finance login password 'finance'"
 createdb -O finance finance
 ```
 
-Then:
+Then, with sign-up open so you can create an account:
 
 ```bash
-./mvnw spring-boot:run
+SIGNUP_ENABLED=true ./mvnw spring-boot:run
 ```
 
 On startup Flyway applies any new migrations. With no `application-local.yml`, images are saved under `./data/receipts`.
@@ -42,6 +42,14 @@ Tests start a throwaway Postgres with Testcontainers, so Docker must be running:
 | `APP_STORAGE_TYPE` | `local` | `local` or `gcs` |
 | `RECEIPTS_BUCKET` | – | Bucket name when `gcs` |
 | `GCS_CREDENTIALS_FILE` | – | Service account key for local GCS use; leave empty on the VM |
+| `SIGNUP_ENABLED` | `false` | Whether new accounts can be created. Keep it off in production until each user only sees their own data (FIN-20) |
+| `SESSION_COOKIE_SECURE` | `false` | Send the session cookie over HTTPS only. Turn on once the site has HTTPS (FIN-11) |
+
+## Accounts and sessions
+
+Accounts are in the `users` table, with passwords hashed by PBKDF2. Sign-in sessions are kept in Postgres (`spring_session` tables, Spring Session JDBC), so a redeploy doesn't sign anyone out; they expire after 14 days without use. The browser gets an HttpOnly `SESSION` cookie.
+
+Every request that changes something (POST, PUT, PATCH, DELETE) needs the CSRF token: the backend sets an `XSRF-TOKEN` cookie on any response, and the client sends its value back in the `X-XSRF-TOKEN` header. The frontend does this for every API call.
 
 ## On the VM
 
