@@ -289,6 +289,230 @@ class ReceiptServiceTest {
                 .isEqualTo("Could not load receipts.");
     }
 
+
+    // ---- FIN-17: get, rename, replace photo, delete
+
+    private Receipt saved(String name) {
+        UUID id = UUID.randomUUID();
+        return new Receipt(id, "receipts/2026/12/" + id + ".jpg", "receipt_0912.jpg", "image/jpeg", 3, NOW, name,
+                null, null);
+    }
+
+    @Test
+    void getReturnsReceiptWithNameFallingBackToFileName() {
+        Receipt r = saved(null);
+        when(repository.findById(r.id())).thenReturn(Optional.of(r));
+
+        ReceiptResponse response = service.get(r.id());
+
+        assertThat(response.name()).isEqualTo("receipt_0912.jpg");
+        assertThat(response.fileName()).isEqualTo("receipt_0912.jpg");
+        assertThat(response.updatedAt()).isNull();
+    }
+
+    @Test
+    void getReturnsSavedName() {
+        Receipt r = saved("Carrefour, weekly shop");
+        when(repository.findById(r.id())).thenReturn(Optional.of(r));
+
+        assertThat(service.get(r.id()).name()).isEqualTo("Carrefour, weekly shop");
+    }
+
+    @Test
+    void getUnknownThrowsNotFound() {
+        assertThatThrownBy(() -> service.get(UUID.randomUUID())).isInstanceOf(ReceiptNotFoundException.class);
+    }
+
+    @Test
+    void getWrapsDataAccessErrors() {
+        when(repository.findById(any())).thenThrow(new DataAccessResourceFailureException("db down"));
+
+        assertThatThrownBy(() -> service.get(UUID.randomUUID()))
+                .isInstanceOf(ReceiptStorageException.class)
+                .extracting(e -> ((ReceiptStorageException) e).userMessage())
+                .isEqualTo("Could not load receipts.");
+    }
+
+    @Test
+    void renameTrimsSavesAndReturnsReceipt() {
+        Receipt r = saved(null);
+        when(repository.updateName(r.id(), "Carrefour, weekly shop", NOW)).thenReturn(true);
+        when(repository.findById(r.id())).thenReturn(Optional.of(saved("Carrefour, weekly shop")));
+
+        ReceiptResponse response = service.rename(r.id(), "  Carrefour, weekly shop  ");
+
+        verify(repository).updateName(r.id(), "Carrefour, weekly shop", NOW);
+        assertThat(response.name()).isEqualTo("Carrefour, weekly shop");
+    }
+
+    @Test
+    void renameRejectsBlankName() {
+        assertThatThrownBy(() -> service.rename(UUID.randomUUID(), "   "))
+                .isInstanceOf(InvalidReceiptException.class)
+                .hasMessage("Enter a name for this receipt.");
+        verify(repository, never()).updateName(any(), any(), any());
+    }
+
+    @Test
+    void renameRejectsMissingName() {
+        assertThatThrownBy(() -> service.rename(UUID.randomUUID(), null))
+                .isInstanceOf(InvalidReceiptException.class)
+                .hasMessage("Enter a name for this receipt.");
+    }
+
+    @Test
+    void renameRejectsMoreThan100Characters() {
+        assertThatThrownBy(() -> service.rename(UUID.randomUUID(), "a".repeat(101)))
+                .isInstanceOf(InvalidReceiptException.class)
+                .hasMessage("Use 100 characters or fewer.");
+    }
+
+    @Test
+    void renameCountsCharactersNotUtf16Units() {
+        String name = "🧾".repeat(100);
+        UUID id = UUID.randomUUID();
+        when(repository.updateName(id, name, NOW)).thenReturn(true);
+        when(repository.findById(id)).thenReturn(Optional.of(saved(name)));
+
+        assertThat(service.rename(id, name).name()).isEqualTo(name);
+    }
+
+    @Test
+    void renameUnknownThrowsNotFound() {
+        assertThatThrownBy(() -> service.rename(UUID.randomUUID(), "Lunch"))
+                .isInstanceOf(ReceiptNotFoundException.class);
+    }
+
+    @Test
+    void renameWrapsDataAccessErrors() {
+        when(repository.updateName(any(), any(), any())).thenThrow(new DataAccessResourceFailureException("db down"));
+
+        assertThatThrownBy(() -> service.rename(UUID.randomUUID(), "Lunch"))
+                .isInstanceOf(ReceiptStorageException.class)
+                .extracting(e -> ((ReceiptStorageException) e).userMessage())
+                .isEqualTo("Could not save the receipt.");
+    }
+
+    @Test
+    void replaceStoresNewImageUpdatesRowThenDeletesOld() {
+        Receipt r = saved("Lunch");
+        storage.store(r.objectKey(), "image/jpeg", new byte[] {1});
+        when(repository.findById(r.id())).thenReturn(Optional.of(r));
+        when(repository.replaceImage(any(), any(), any(), any(), any(Long.class), any())).thenReturn(true);
+        var file = new MockMultipartFile("file", "IMG_4822.PNG", "image/png", new byte[] {4, 5});
+
+        service.replaceImage(r.id(), file);
+
+        var key = ArgumentCaptor.forClass(String.class);
+        verify(repository).replaceImage(org.mockito.ArgumentMatchers.eq(r.id()), key.capture(),
+                org.mockito.ArgumentMatchers.eq("IMG_4822.PNG"), org.mockito.ArgumentMatchers.eq("image/png"),
+                org.mockito.ArgumentMatchers.eq(2L), org.mockito.ArgumentMatchers.eq(NOW));
+        assertThat(key.getValue()).startsWith("receipts/2026/12/").endsWith(".png").isNotEqualTo(r.objectKey());
+        assertThat(storage.objects).containsOnlyKeys(key.getValue());
+        assertThat(storage.objects.get(key.getValue()).data()).containsExactly(4, 5);
+        assertThat(storage.deleted).containsExactly(r.objectKey());
+    }
+
+    @Test
+    void replaceValidatesFileLikeUpload() {
+        Receipt r = saved(null);
+        when(repository.findById(r.id())).thenReturn(Optional.of(r));
+        var file = new MockMultipartFile("file", "notes.txt", "text/plain", new byte[] {1});
+
+        assertThatThrownBy(() -> service.replaceImage(r.id(), file))
+                .isInstanceOf(InvalidReceiptException.class)
+                .hasMessage("Only JPG, PNG or HEIC images are allowed.");
+        assertThat(storage.objects).isEmpty();
+        verify(repository, never()).replaceImage(any(), any(), any(), any(), any(Long.class), any());
+    }
+
+    @Test
+    void replaceUnknownIdThrowsNotFoundWithoutStoring() {
+        var file = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[] {1});
+
+        assertThatThrownBy(() -> service.replaceImage(UUID.randomUUID(), file))
+                .isInstanceOf(ReceiptNotFoundException.class);
+        assertThat(storage.objects).isEmpty();
+    }
+
+    @Test
+    void replaceRowUpdateFailureDeletesNewImageAndKeepsOld() {
+        Receipt r = saved(null);
+        storage.store(r.objectKey(), "image/jpeg", new byte[] {1});
+        when(repository.findById(r.id())).thenReturn(Optional.of(r));
+        when(repository.replaceImage(any(), any(), any(), any(), any(Long.class), any()))
+                .thenThrow(new DataAccessResourceFailureException("db down"));
+        var file = new MockMultipartFile("file", "b.jpg", "image/jpeg", new byte[] {2});
+
+        assertThatThrownBy(() -> service.replaceImage(r.id(), file))
+                .isInstanceOf(ReceiptStorageException.class)
+                .extracting(e -> ((ReceiptStorageException) e).userMessage())
+                .isEqualTo("Could not replace the photo.");
+        assertThat(storage.objects).containsOnlyKeys(r.objectKey());
+    }
+
+    @Test
+    void replaceRowGoneAfterStoreRemovesNewImageAndThrowsNotFound() {
+        Receipt r = saved(null);
+        when(repository.findById(r.id())).thenReturn(Optional.of(r));
+        var file = new MockMultipartFile("file", "b.jpg", "image/jpeg", new byte[] {2});
+
+        assertThatThrownBy(() -> service.replaceImage(r.id(), file)).isInstanceOf(ReceiptNotFoundException.class);
+        assertThat(storage.objects).isEmpty();
+    }
+
+    @Test
+    void replaceStillSucceedsWhenOldImageCannotBeDeleted() {
+        Receipt r = saved(null);
+        when(repository.findById(r.id())).thenReturn(Optional.of(r));
+        when(repository.replaceImage(any(), any(), any(), any(), any(Long.class), any())).thenReturn(true);
+        storage.failDeletes = true;
+        var file = new MockMultipartFile("file", "b.jpg", "image/jpeg", new byte[] {2});
+
+        assertThat(service.replaceImage(r.id(), file)).isNotNull();
+    }
+
+    @Test
+    void deleteRemovesRowThenImage() {
+        UUID id = UUID.randomUUID();
+        storage.store("receipts/2026/12/x.jpg", "image/jpeg", new byte[] {1});
+        when(repository.deleteReturningKey(id)).thenReturn(Optional.of("receipts/2026/12/x.jpg"));
+
+        service.delete(id);
+
+        assertThat(storage.objects).isEmpty();
+        assertThat(storage.deleted).containsExactly("receipts/2026/12/x.jpg");
+    }
+
+    @Test
+    void deleteUnknownThrowsNotFound() {
+        assertThatThrownBy(() -> service.delete(UUID.randomUUID())).isInstanceOf(ReceiptNotFoundException.class);
+        assertThat(storage.deleted).isEmpty();
+    }
+
+    @Test
+    void deleteDatabaseFailureKeepsImage() {
+        storage.store("receipts/2026/12/x.jpg", "image/jpeg", new byte[] {1});
+        when(repository.deleteReturningKey(any())).thenThrow(new DataAccessResourceFailureException("db down"));
+
+        assertThatThrownBy(() -> service.delete(UUID.randomUUID()))
+                .isInstanceOf(ReceiptStorageException.class)
+                .extracting(e -> ((ReceiptStorageException) e).userMessage())
+                .isEqualTo("Could not delete the receipt.");
+        assertThat(storage.objects).containsOnlyKeys("receipts/2026/12/x.jpg");
+    }
+
+    @Test
+    void deleteStillSucceedsWhenImageCannotBeDeleted() {
+        UUID id = UUID.randomUUID();
+        when(repository.deleteReturningKey(id)).thenReturn(Optional.of("receipts/2026/12/x.jpg"));
+        storage.failDeletes = true;
+
+        service.delete(id);
+
+        verify(repository).deleteReturningKey(id);
+    }
+
     private static List<Receipt> rows(int n) {
         List<Receipt> rows = new ArrayList<>();
         for (int i = 0; i < n; i++) {

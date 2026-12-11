@@ -22,7 +22,10 @@ public class ReceiptService {
 
     static final long MAX_SIZE = 10L * 1024 * 1024;
     static final int MAX_PAGE_SIZE = 100;
+    static final int MAX_NAME_LENGTH = 100;
     private static final String LOAD_FAILED = "Could not load receipts.";
+    private static final String REPLACE_FAILED = "Could not replace the photo.";
+    private static final String DELETE_FAILED = "Could not delete the receipt.";
 
     /** Allowed content type → object key extension. */
     private static final Map<String, String> EXTENSIONS = Map.of(
@@ -57,22 +60,10 @@ public class ReceiptService {
     }
 
     public ReceiptResponse upload(MultipartFile file) {
-        if (file.isEmpty()) {
-            throw new InvalidReceiptException("File is empty.");
-        }
-        String contentType = resolveContentType(file);
-        if (contentType == null) {
-            throw new InvalidReceiptException("Only JPG, PNG or HEIC images are allowed.");
-        }
-        if (file.getSize() > MAX_SIZE) {
-            throw new InvalidReceiptException("File is larger than 10 MB.");
-        }
-
+        String contentType = validate(file);
         UUID id = UUID.randomUUID();
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        var date = now.atZone(ZoneOffset.UTC);
-        String key = String.format("receipts/%04d/%02d/%s.%s",
-                date.getYear(), date.getMonthValue(), id, EXTENSIONS.get(contentType));
+        Instant now = now();
+        String key = objectKey(now, id, contentType);
 
         storage.store(key, contentType, readBytes(file));
         Receipt receipt = new Receipt(id, key, file.getOriginalFilename(), contentType, file.getSize(), now);
@@ -82,7 +73,68 @@ public class ReceiptService {
             removeOrphan(key);
             throw new ReceiptStorageException("Could not save the receipt.", e);
         }
-        return new ReceiptResponse(id, receipt.fileName(), contentType, receipt.sizeBytes(), now);
+        return ReceiptResponse.of(receipt);
+    }
+
+    public ReceiptResponse get(UUID id) {
+        return ReceiptResponse.of(find(id));
+    }
+
+    public ReceiptResponse rename(UUID id, String name) {
+        String trimmed = name == null ? "" : name.strip();
+        if (trimmed.isEmpty()) {
+            throw new InvalidReceiptException("Enter a name for this receipt.");
+        }
+        if (trimmed.codePointCount(0, trimmed.length()) > MAX_NAME_LENGTH) {
+            throw new InvalidReceiptException("Use " + MAX_NAME_LENGTH + " characters or fewer.");
+        }
+        boolean updated;
+        try {
+            updated = repository.updateName(id, trimmed, now());
+        } catch (DataAccessException e) {
+            throw new ReceiptStorageException("Renaming receipt " + id + " failed", e);
+        }
+        if (!updated) {
+            throw new ReceiptNotFoundException();
+        }
+        return get(id);
+    }
+
+    /**
+     * Stores the new image under a new key, points the row at it, then deletes the old image. A failure before the
+     * row is updated leaves the receipt exactly as it was; a leftover old image is only logged.
+     */
+    public ReceiptResponse replaceImage(UUID id, MultipartFile file) {
+        String contentType = validate(file);
+        Receipt current = find(id);
+        Instant now = now();
+        String key = objectKey(now, UUID.randomUUID(), contentType);
+
+        storage.store(key, contentType, readBytes(file));
+        boolean updated;
+        try {
+            updated = repository.replaceImage(id, key, file.getOriginalFilename(), contentType, file.getSize(), now);
+        } catch (DataAccessException e) {
+            removeOrphan(key);
+            throw new ReceiptStorageException("Replacing the photo of " + id + " failed", REPLACE_FAILED, e);
+        }
+        if (!updated) {
+            removeOrphan(key);
+            throw new ReceiptNotFoundException();
+        }
+        removeLeftover(current.objectKey(), id);
+        return get(id);
+    }
+
+    /** Deletes the row first, then the image. An image that can't be deleted is only logged. */
+    public void delete(UUID id) {
+        String key;
+        try {
+            key = repository.deleteReturningKey(id).orElseThrow(ReceiptNotFoundException::new);
+        } catch (DataAccessException e) {
+            throw new ReceiptStorageException("Deleting receipt " + id + " failed", DELETE_FAILED, e);
+        }
+        removeLeftover(key, id);
     }
 
     public ReceiptPage list(int pageSize, String pageToken) {
@@ -104,16 +156,11 @@ public class ReceiptService {
             Receipt last = page.get(page.size() - 1);
             next = new ReceiptCursor(last.uploadedAt(), last.id()).encode();
         }
-        return new ReceiptPage(page.stream().map(ReceiptService::toResponse).toList(), next);
+        return new ReceiptPage(page.stream().map(ReceiptResponse::of).toList(), next);
     }
 
     public ReceiptImage image(UUID id) {
-        Receipt receipt;
-        try {
-            receipt = repository.findById(id).orElseThrow(ReceiptNotFoundException::new);
-        } catch (DataAccessException e) {
-            throw new ReceiptStorageException("Looking up receipt " + id + " failed", LOAD_FAILED, e);
-        }
+        Receipt receipt = find(id);
         byte[] data;
         try {
             data = storage.read(receipt.objectKey()).orElse(null);
@@ -127,8 +174,46 @@ public class ReceiptService {
         return new ReceiptImage(receipt.contentType(), data);
     }
 
-    private static ReceiptResponse toResponse(Receipt r) {
-        return new ReceiptResponse(r.id(), r.fileName(), r.contentType(), r.sizeBytes(), r.uploadedAt());
+    private Receipt find(UUID id) {
+        try {
+            return repository.findById(id).orElseThrow(ReceiptNotFoundException::new);
+        } catch (DataAccessException e) {
+            throw new ReceiptStorageException("Looking up receipt " + id + " failed", LOAD_FAILED, e);
+        }
+    }
+
+    /** The checks shared by upload and replace. Returns the canonical content type. */
+    private static String validate(MultipartFile file) {
+        if (file.isEmpty()) {
+            throw new InvalidReceiptException("File is empty.");
+        }
+        String contentType = resolveContentType(file);
+        if (contentType == null) {
+            throw new InvalidReceiptException("Only JPG, PNG or HEIC images are allowed.");
+        }
+        if (file.getSize() > MAX_SIZE) {
+            throw new InvalidReceiptException("File is larger than 10 MB.");
+        }
+        return contentType;
+    }
+
+    private Instant now() {
+        return clock.instant().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    private static String objectKey(Instant now, UUID uuid, String contentType) {
+        var date = now.atZone(ZoneOffset.UTC);
+        return String.format("receipts/%04d/%02d/%s.%s",
+                date.getYear(), date.getMonthValue(), uuid, EXTENSIONS.get(contentType));
+    }
+
+    /** The receipt no longer points at this image: try to delete it, but never fail the request over it. */
+    private void removeLeftover(String key, UUID id) {
+        try {
+            storage.delete(key);
+        } catch (RuntimeException e) {
+            log.error("Could not delete old image {} of receipt {}; it is now orphaned", key, id, e);
+        }
     }
 
     /** The row could not be saved: take the image away again so it isn't left without one. */
