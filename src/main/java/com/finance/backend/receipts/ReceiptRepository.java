@@ -2,6 +2,7 @@ package com.finance.backend.receipts;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
@@ -15,7 +16,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ReceiptRepository {
 
-    private static final String COLUMNS = "id, object_key, file_name, content_type, size_bytes, uploaded_at";
+    private static final String INSERT_COLUMNS = "id, object_key, file_name, content_type, size_bytes, uploaded_at";
+    private static final String COLUMNS = INSERT_COLUMNS + ", name, updated_at, image_replaced_at";
 
     private final JdbcClient jdbc;
 
@@ -24,7 +26,7 @@ public class ReceiptRepository {
     }
 
     public void insert(Receipt r) {
-        jdbc.sql("insert into receipts (" + COLUMNS + ") values (:id, :key, :name, :type, :size, :at)")
+        jdbc.sql("insert into receipts (" + INSERT_COLUMNS + ") values (:id, :key, :name, :type, :size, :at)")
                 .param("id", r.id())
                 .param("key", r.objectKey())
                 .param("name", r.fileName())
@@ -38,6 +40,37 @@ public class ReceiptRepository {
         return jdbc.sql("select " + COLUMNS + " from receipts where id = :id")
                 .param("id", id)
                 .query(ReceiptRepository::map)
+                .optional();
+    }
+
+    /** Sets the user's name for the receipt. False when there is no receipt with that id. */
+    public boolean updateName(UUID id, String name, Instant at) {
+        return jdbc.sql("update receipts set name = :name, updated_at = :at where id = :id")
+                .param("id", id)
+                .param("name", name)
+                .param("at", utc(at))
+                .update() == 1;
+    }
+
+    /** Points the receipt at a new image, keeping its id, name and upload date. False when the id is unknown. */
+    public boolean replaceImage(UUID id, String objectKey, String fileName, String contentType, long sizeBytes,
+            Instant at) {
+        return jdbc.sql("update receipts set object_key = :key, file_name = :name, content_type = :type,"
+                        + " size_bytes = :size, updated_at = :at, image_replaced_at = :at where id = :id")
+                .param("id", id)
+                .param("key", objectKey)
+                .param("name", fileName)
+                .param("type", contentType)
+                .param("size", sizeBytes)
+                .param("at", utc(at))
+                .update() == 1;
+    }
+
+    /** Deletes the row and returns the key of its image, or empty when the id is unknown. */
+    public Optional<String> deleteReturningKey(UUID id) {
+        return jdbc.sql("delete from receipts where id = :id returning object_key")
+                .param("id", id)
+                .query(String.class)
                 .optional();
     }
 
@@ -60,7 +93,16 @@ public class ReceiptRepository {
 
     /** Postgres keeps microseconds and would round the rest; truncate so the stored time is predictable. */
     private static OffsetDateTime utc(Receipt r) {
-        return r.uploadedAt().truncatedTo(ChronoUnit.MICROS).atOffset(ZoneOffset.UTC);
+        return utc(r.uploadedAt());
+    }
+
+    private static OffsetDateTime utc(Instant at) {
+        return at.truncatedTo(ChronoUnit.MICROS).atOffset(ZoneOffset.UTC);
+    }
+
+    private static Instant instant(ResultSet rs, String column) throws SQLException {
+        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
+        return value == null ? null : value.toInstant();
     }
 
     private static Receipt map(ResultSet rs, int row) throws SQLException {
@@ -70,6 +112,9 @@ public class ReceiptRepository {
                 rs.getString("file_name"),
                 rs.getString("content_type"),
                 rs.getLong("size_bytes"),
-                rs.getObject("uploaded_at", OffsetDateTime.class).toInstant());
+                rs.getObject("uploaded_at", OffsetDateTime.class).toInstant(),
+                rs.getString("name"),
+                instant(rs, "updated_at"),
+                instant(rs, "image_replaced_at"));
     }
 }

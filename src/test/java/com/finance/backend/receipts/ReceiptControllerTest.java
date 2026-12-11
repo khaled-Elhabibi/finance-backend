@@ -1,8 +1,13 @@
 package com.finance.backend.receipts;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -15,6 +20,8 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -138,5 +145,107 @@ class ReceiptControllerTest {
         mockMvc.perform(get("/api/receipts/not-a-uuid/image"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Receipt not found."));
+    }
+
+    // ---- FIN-17
+
+    private static final Instant UPLOADED = Instant.parse("2026-12-09T14:32:00Z");
+    private static final Instant CHANGED = Instant.parse("2026-12-10T08:00:00Z");
+
+    @Test
+    void getReturnsReceipt() throws Exception {
+        given(service.get(ID)).willReturn(new ReceiptResponse(ID, "Lunch", "receipt_0912.jpg", "image/jpeg", 3,
+                UPLOADED, CHANGED, null));
+
+        mockMvc.perform(get("/api/receipts/" + ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(ID.toString()))
+                .andExpect(jsonPath("$.name").value("Lunch"))
+                .andExpect(jsonPath("$.fileName").value("receipt_0912.jpg"))
+                .andExpect(jsonPath("$.uploadedAt").value("2026-12-09T14:32:00Z"))
+                .andExpect(jsonPath("$.updatedAt").value("2026-12-10T08:00:00Z"))
+                .andExpect(jsonPath("$.imageReplacedAt").doesNotExist());
+    }
+
+    @Test
+    void getNotFoundReturns404() throws Exception {
+        given(service.get(ID)).willThrow(new ReceiptNotFoundException());
+
+        mockMvc.perform(get("/api/receipts/" + ID))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Receipt not found."));
+    }
+
+    @Test
+    void getMalformedIdReturns404() throws Exception {
+        mockMvc.perform(get("/api/receipts/nope")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void patchRenamesReceipt() throws Exception {
+        given(service.rename(ID, "Lunch")).willReturn(new ReceiptResponse(ID, "Lunch", "a.jpg", "image/jpeg", 3,
+                UPLOADED, CHANGED, null));
+
+        mockMvc.perform(patch("/api/receipts/" + ID).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Lunch\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Lunch"));
+    }
+
+    @Test
+    void patchInvalidNameReturns400() throws Exception {
+        given(service.rename(ID, "")).willThrow(new InvalidReceiptException("Enter a name for this receipt."));
+
+        mockMvc.perform(patch("/api/receipts/" + ID).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Enter a name for this receipt."));
+    }
+
+    @Test
+    void patchWithoutBodyReturns400() throws Exception {
+        mockMvc.perform(patch("/api/receipts/" + ID).contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Invalid request body."));
+    }
+
+    @Test
+    void putImageReplacesPhoto() throws Exception {
+        given(service.replaceImage(eq(ID), any())).willReturn(new ReceiptResponse(ID, "Lunch", "IMG_4822.png",
+                "image/png", 1, UPLOADED, CHANGED, CHANGED));
+
+        mockMvc.perform(multipart(HttpMethod.PUT, "/api/receipts/" + ID + "/image").file(jpg))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fileName").value("IMG_4822.png"))
+                .andExpect(jsonPath("$.imageReplacedAt").value("2026-12-10T08:00:00Z"));
+    }
+
+    @Test
+    void putImageWithoutFileReturns400() throws Exception {
+        mockMvc.perform(multipart(HttpMethod.PUT, "/api/receipts/" + ID + "/image"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("No file was sent."));
+    }
+
+    @Test
+    void deleteReturns204() throws Exception {
+        mockMvc.perform(delete("/api/receipts/" + ID)).andExpect(status().isNoContent());
+
+        verify(service).delete(ID);
+    }
+
+    @Test
+    void deleteNotFoundReturns404() throws Exception {
+        willThrow(new ReceiptNotFoundException()).given(service).delete(ID);
+
+        mockMvc.perform(delete("/api/receipts/" + ID)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void deleteStorageFailureReturns502() throws Exception {
+        willThrow(new ReceiptStorageException("db down", "Could not delete the receipt.", new RuntimeException()))
+                .given(service).delete(ID);
+
+        mockMvc.perform(delete("/api/receipts/" + ID))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.message").value("Could not delete the receipt."));
     }
 }

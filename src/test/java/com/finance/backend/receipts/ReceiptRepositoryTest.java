@@ -113,6 +113,74 @@ class ReceiptRepositoryTest {
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
+
+    // ---- FIN-17
+
+    @Test
+    void newReceiptHasNoNameOrChanges() {
+        Receipt r = insert(DAY);
+
+        Receipt found = repository.findById(r.id()).orElseThrow();
+        assertThat(found.name()).isNull();
+        assertThat(found.updatedAt()).isNull();
+        assertThat(found.imageReplacedAt()).isNull();
+    }
+
+    @Test
+    void updateNameSetsNameAndUpdatedAt() {
+        Receipt r = insert(DAY);
+        Instant at = DAY.plus(1, ChronoUnit.HOURS);
+
+        assertThat(repository.updateName(r.id(), "Carrefour, weekly shop", at)).isTrue();
+
+        Receipt found = repository.findById(r.id()).orElseThrow();
+        assertThat(found.name()).isEqualTo("Carrefour, weekly shop");
+        assertThat(found.updatedAt()).isEqualTo(at);
+        assertThat(found.imageReplacedAt()).isNull();
+        assertThat(found.fileName()).isEqualTo(r.fileName());
+    }
+
+    @Test
+    void updateNameUnknownIdReturnsFalse() {
+        assertThat(repository.updateName(UUID.randomUUID(), "x", DAY)).isFalse();
+    }
+
+    @Test
+    void nameLongerThan100IsRejectedByTheDatabase() {
+        Receipt r = insert(DAY);
+
+        assertThatThrownBy(() -> repository.updateName(r.id(), "a".repeat(101), DAY))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+    }
+
+    @Test
+    void replaceImageUpdatesFileFieldsAndKeepsNameAndUploadDate() {
+        Receipt r = insert(DAY);
+        repository.updateName(r.id(), "Lunch", DAY);
+        Instant at = DAY.plus(2, ChronoUnit.HOURS);
+
+        assertThat(repository.replaceImage(r.id(), "receipts/2026/12/new.png", "IMG_4822.png", "image/png", 3_100_000,
+                at)).isTrue();
+
+        Receipt found = repository.findById(r.id()).orElseThrow();
+        assertThat(found).isEqualTo(new Receipt(r.id(), "receipts/2026/12/new.png", "IMG_4822.png", "image/png",
+                3_100_000, DAY, "Lunch", at, at));
+    }
+
+    @Test
+    void replaceImageUnknownIdReturnsFalse() {
+        assertThat(repository.replaceImage(UUID.randomUUID(), "k", "f.jpg", "image/jpeg", 1, DAY)).isFalse();
+    }
+
+    @Test
+    void deleteReturningKeyRemovesRow() {
+        Receipt r = insert(DAY);
+
+        assertThat(repository.deleteReturningKey(r.id())).contains(r.objectKey());
+        assertThat(repository.findById(r.id())).isEmpty();
+        assertThat(repository.deleteReturningKey(r.id())).isEmpty();
+    }
+
     private Receipt insert(Instant at) {
         UUID id = UUID.randomUUID();
         Receipt r = new Receipt(id, "receipts/2026/12/" + id + ".jpg", id + ".jpg", "image/jpeg", 100, at);
