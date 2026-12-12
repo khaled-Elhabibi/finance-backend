@@ -35,6 +35,11 @@ public class ReceiptController {
         return ResponseEntity.created(URI.create("/api/receipts/" + receipt.id())).body(receipt);
     }
 
+    @GetMapping("/count")
+    public ReceiptCount count(@RequestParam(required = false) Boolean linked) {
+        return service.count(ReceiptFilter.of(linked));
+    }
+
     @GetMapping
     public ReceiptPage list(@RequestParam(defaultValue = "20") int pageSize,
             @RequestParam(required = false) String pageToken,

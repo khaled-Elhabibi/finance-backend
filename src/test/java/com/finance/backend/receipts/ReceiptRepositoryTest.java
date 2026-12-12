@@ -215,6 +215,17 @@ class ReceiptRepositoryTest {
         assertThat(ids(next)).containsExactly(rows.get(2).getId(), rows.get(3).getId());
     }
 
+    @Test
+    void countByFilter() {
+        insert(DAY);
+        insert(DAY.plus(1, ChronoUnit.HOURS));
+        link(insert(DAY.plus(2, ChronoUnit.HOURS)));
+
+        assertThat(repository.count(ReceiptFilter.UNLINKED)).isEqualTo(2);
+        assertThat(repository.count(ReceiptFilter.LINKED)).isEqualTo(1);
+        assertThat(repository.count(ReceiptFilter.ALL)).isEqualTo(3);
+    }
+
     private UUID link(Receipt receipt) {
         UUID id = UUID.randomUUID();
         UUID category = jdbc.sql("select id from categories where slug = 'food_drink'").query(UUID.class).single();

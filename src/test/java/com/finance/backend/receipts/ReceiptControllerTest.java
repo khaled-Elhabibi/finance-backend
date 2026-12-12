@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -141,6 +142,24 @@ class ReceiptControllerTest {
     @Test
     void listRejectsABadLinkedValue() throws Exception {
         mockMvc.perform(get("/api/receipts").param("linked", "maybe")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void countReturnsUnlinkedCount() throws Exception {
+        given(service.count(ReceiptFilter.UNLINKED)).willReturn(new ReceiptCount(3));
+
+        mockMvc.perform(get("/api/receipts/count").param("linked", "false"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(3));
+    }
+
+    @Test
+    void countIsNotMistakenForAReceiptId() throws Exception {
+        given(service.count(ReceiptFilter.UNLINKED)).willReturn(new ReceiptCount(0));
+
+        mockMvc.perform(get("/api/receipts/count").param("linked", "false")).andExpect(status().isOk());
+
+        verify(service, never()).get(any());
     }
 
     @Test

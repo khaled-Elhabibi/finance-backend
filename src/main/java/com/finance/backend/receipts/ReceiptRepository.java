@@ -84,6 +84,21 @@ public interface ReceiptRepository extends JpaRepository<Receipt, UUID> {
     String SELECT = "select r from Receipt r left join fetch r.transaction";
     String AFTER = "(r.uploadedAt, r.id) < (:at, :id)";
 
+    /** How many receipts match the filter. */
+    default long count(ReceiptFilter filter) {
+        return switch (filter) {
+            case ALL -> count();
+            case LINKED -> countLinked();
+            case UNLINKED -> countUnlinked();
+        };
+    }
+
+    @Query("select count(r) from Receipt r where " + LINKED)
+    long countLinked();
+
+    @Query("select count(r) from Receipt r where " + UNLINKED)
+    long countUnlinked();
+
     @Query(SELECT + NEWEST_FIRST)
     List<Receipt> findFirstPage(Limit limit);
 

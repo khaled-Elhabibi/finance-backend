@@ -137,6 +137,14 @@ public class ReceiptService {
         removeLeftover(key, id);
     }
 
+    public ReceiptCount count(ReceiptFilter filter) {
+        try {
+            return new ReceiptCount(repository.count(filter));
+        } catch (DataAccessException e) {
+            throw new ReceiptStorageException("Counting receipts failed", LOAD_FAILED, e);
+        }
+    }
+
     public ReceiptPage list(int pageSize, String pageToken, ReceiptFilter filter) {
         if (pageSize < 1) {
             throw new InvalidReceiptException("Page size must be at least 1.");
