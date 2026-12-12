@@ -9,7 +9,10 @@ import java.util.UUID;
 
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+
+import jakarta.persistence.LockModeType;
 
 public interface TransactionRepository extends JpaRepository<Transaction, UUID> {
 
@@ -34,6 +37,18 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
             + " where (t.occurredOn, t.createdAt, t.id) < (:on, :at, :id)"
             + " order by t.occurredOn desc, t.createdAt desc, t.id desc")
     List<Transaction> findPageAfter(LocalDate on, Instant at, UUID id, Limit limit);
+
+    /** One transaction with its category and items, for the detail screen. */
+    @Query("select t from Transaction t join fetch t.category left join fetch t.items where t.id = :id")
+    Optional<Transaction> findWithDetails(UUID id);
+
+    /**
+     * Locks the row until the database transaction ends, so two edits can't both pass the version check and the
+     * second silently overwrite the first.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from Transaction t where t.id = :id")
+    Optional<Transaction> findForUpdate(UUID id);
 
     /**
      * Loads the items of all these transactions in one query, into the same instances. Call in the same database

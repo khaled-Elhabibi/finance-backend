@@ -94,6 +94,30 @@ public class Transaction implements Persistable<UUID> {
         this.updatedAt = updatedAt.truncatedTo(ChronoUnit.MICROS);
     }
 
+    /**
+     * Replaces everything the user can edit. {@code source}, {@code createdAt} and the id stay. Items are not touched
+     * here: see {@link #clearItems()}.
+     */
+    public void update(LocalDate occurredOn, String merchant, BigDecimal totalAmount, String currency,
+            Category category, String note, Receipt receipt, Instant updatedAt) {
+        this.occurredOn = occurredOn;
+        this.merchant = merchant;
+        this.totalAmount = totalAmount;
+        this.currency = currency;
+        this.category = category;
+        this.note = note;
+        this.receipt = receipt;
+        this.updatedAt = updatedAt.truncatedTo(ChronoUnit.MICROS);
+    }
+
+    /**
+     * Removes every line (orphan removal deletes the rows). Flush before adding new ones: Hibernate inserts before it
+     * deletes, and the new lines reuse the old positions, which are unique per transaction.
+     */
+    public void clearItems() {
+        items.clear();
+    }
+
     /** Adds a line after the existing ones. */
     public void addItem(UUID itemId, String name, BigDecimal quantity, BigDecimal unitPrice) {
         items.add(new TransactionItem(itemId, this, items.size(), name, quantity, unitPrice));
@@ -126,6 +150,11 @@ public class Transaction implements Persistable<UUID> {
 
     public String getNote() {
         return note;
+    }
+
+    /** The linked receipt (possibly an unloaded proxy), or null. */
+    public Receipt getReceipt() {
+        return receipt;
     }
 
     /** The linked receipt's id, read from the proxy without loading the receipt. */
