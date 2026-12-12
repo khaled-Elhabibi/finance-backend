@@ -136,8 +136,8 @@ class ReceiptServiceTest {
 
         var row = ArgumentCaptor.forClass(Receipt.class);
         verify(repository).insert(row.capture());
-        assertThat(row.getValue()).isEqualTo(new Receipt(response.id(), "receipts/2026/12/" + response.id() + ".jpg",
-                "IMG.JPG", "image/jpeg", 2, NOW));
+        assertThat(row.getValue()).usingRecursiveComparison().isEqualTo(new Receipt(response.id(),
+                "receipts/2026/12/" + response.id() + ".jpg", "IMG.JPG", "image/jpeg", 2, NOW));
     }
 
     @Test
@@ -197,9 +197,9 @@ class ReceiptServiceTest {
         ReceiptPage page = service.list(20, null);
 
         assertThat(page.items()).hasSize(20);
-        assertThat(page.items().get(19).id()).isEqualTo(rows.get(19).id());
+        assertThat(page.items().get(19).id()).isEqualTo(rows.get(19).getId());
         assertThat(ReceiptCursor.decode(page.nextPageToken()))
-                .isEqualTo(new ReceiptCursor(rows.get(19).uploadedAt(), rows.get(19).id()));
+                .isEqualTo(new ReceiptCursor(rows.get(19).getUploadedAt(), rows.get(19).getId()));
     }
 
     @Test
@@ -218,7 +218,7 @@ class ReceiptServiceTest {
         when(repository.findPage(null, 21)).thenReturn(List.of(r));
 
         assertThat(service.list(20, null).items()).containsExactly(
-                new ReceiptResponse(r.id(), r.fileName(), r.contentType(), r.sizeBytes(), r.uploadedAt()));
+                new ReceiptResponse(r.getId(), r.getFileName(), r.getContentType(), r.getSizeBytes(), r.getUploadedAt()));
     }
 
     @Test
@@ -257,10 +257,10 @@ class ReceiptServiceTest {
     @Test
     void imageReadsByObjectKey() {
         Receipt r = new Receipt(UUID.randomUUID(), "receipts/2026/12/x.png", "x.png", "image/png", 2, NOW);
-        when(repository.findById(r.id())).thenReturn(Optional.of(r));
+        when(repository.findById(r.getId())).thenReturn(Optional.of(r));
         storage.store("receipts/2026/12/x.png", "image/png", new byte[] {5, 6});
 
-        ReceiptImage image = service.image(r.id());
+        ReceiptImage image = service.image(r.getId());
 
         assertThat(image.contentType()).isEqualTo("image/png");
         assertThat(image.data()).containsExactly(5, 6);
@@ -274,9 +274,9 @@ class ReceiptServiceTest {
     @Test
     void imageMissingObjectThrowsNotFound() {
         Receipt r = new Receipt(UUID.randomUUID(), "receipts/2026/12/gone.png", "x.png", "image/png", 2, NOW);
-        when(repository.findById(r.id())).thenReturn(Optional.of(r));
+        when(repository.findById(r.getId())).thenReturn(Optional.of(r));
 
-        assertThatThrownBy(() -> service.image(r.id())).isInstanceOf(ReceiptNotFoundException.class);
+        assertThatThrownBy(() -> service.image(r.getId())).isInstanceOf(ReceiptNotFoundException.class);
     }
 
     @Test
@@ -301,9 +301,9 @@ class ReceiptServiceTest {
     @Test
     void getReturnsReceiptWithNameFallingBackToFileName() {
         Receipt r = saved(null);
-        when(repository.findById(r.id())).thenReturn(Optional.of(r));
+        when(repository.findById(r.getId())).thenReturn(Optional.of(r));
 
-        ReceiptResponse response = service.get(r.id());
+        ReceiptResponse response = service.get(r.getId());
 
         assertThat(response.name()).isEqualTo("receipt_0912.jpg");
         assertThat(response.fileName()).isEqualTo("receipt_0912.jpg");
@@ -313,9 +313,9 @@ class ReceiptServiceTest {
     @Test
     void getReturnsSavedName() {
         Receipt r = saved("Carrefour, weekly shop");
-        when(repository.findById(r.id())).thenReturn(Optional.of(r));
+        when(repository.findById(r.getId())).thenReturn(Optional.of(r));
 
-        assertThat(service.get(r.id()).name()).isEqualTo("Carrefour, weekly shop");
+        assertThat(service.get(r.getId()).name()).isEqualTo("Carrefour, weekly shop");
     }
 
     @Test
@@ -336,12 +336,12 @@ class ReceiptServiceTest {
     @Test
     void renameTrimsSavesAndReturnsReceipt() {
         Receipt r = saved(null);
-        when(repository.updateName(r.id(), "Carrefour, weekly shop", NOW)).thenReturn(true);
-        when(repository.findById(r.id())).thenReturn(Optional.of(saved("Carrefour, weekly shop")));
+        when(repository.updateName(r.getId(), "Carrefour, weekly shop", NOW)).thenReturn(1);
+        when(repository.findById(r.getId())).thenReturn(Optional.of(saved("Carrefour, weekly shop")));
 
-        ReceiptResponse response = service.rename(r.id(), "  Carrefour, weekly shop  ");
+        ReceiptResponse response = service.rename(r.getId(), "  Carrefour, weekly shop  ");
 
-        verify(repository).updateName(r.id(), "Carrefour, weekly shop", NOW);
+        verify(repository).updateName(r.getId(), "Carrefour, weekly shop", NOW);
         assertThat(response.name()).isEqualTo("Carrefour, weekly shop");
     }
 
@@ -371,7 +371,7 @@ class ReceiptServiceTest {
     void renameCountsCharactersNotUtf16Units() {
         String name = "🧾".repeat(100);
         UUID id = UUID.randomUUID();
-        when(repository.updateName(id, name, NOW)).thenReturn(true);
+        when(repository.updateName(id, name, NOW)).thenReturn(1);
         when(repository.findById(id)).thenReturn(Optional.of(saved(name)));
 
         assertThat(service.rename(id, name).name()).isEqualTo(name);
@@ -396,30 +396,30 @@ class ReceiptServiceTest {
     @Test
     void replaceStoresNewImageUpdatesRowThenDeletesOld() {
         Receipt r = saved("Lunch");
-        storage.store(r.objectKey(), "image/jpeg", new byte[] {1});
-        when(repository.findById(r.id())).thenReturn(Optional.of(r));
-        when(repository.replaceImage(any(), any(), any(), any(), any(Long.class), any())).thenReturn(true);
+        storage.store(r.getObjectKey(), "image/jpeg", new byte[] {1});
+        when(repository.findById(r.getId())).thenReturn(Optional.of(r));
+        when(repository.replaceImage(any(), any(), any(), any(), any(Long.class), any())).thenReturn(1);
         var file = new MockMultipartFile("file", "IMG_4822.PNG", "image/png", new byte[] {4, 5});
 
-        service.replaceImage(r.id(), file);
+        service.replaceImage(r.getId(), file);
 
         var key = ArgumentCaptor.forClass(String.class);
-        verify(repository).replaceImage(org.mockito.ArgumentMatchers.eq(r.id()), key.capture(),
+        verify(repository).replaceImage(org.mockito.ArgumentMatchers.eq(r.getId()), key.capture(),
                 org.mockito.ArgumentMatchers.eq("IMG_4822.PNG"), org.mockito.ArgumentMatchers.eq("image/png"),
                 org.mockito.ArgumentMatchers.eq(2L), org.mockito.ArgumentMatchers.eq(NOW));
-        assertThat(key.getValue()).startsWith("receipts/2026/12/").endsWith(".png").isNotEqualTo(r.objectKey());
+        assertThat(key.getValue()).startsWith("receipts/2026/12/").endsWith(".png").isNotEqualTo(r.getObjectKey());
         assertThat(storage.objects).containsOnlyKeys(key.getValue());
         assertThat(storage.objects.get(key.getValue()).data()).containsExactly(4, 5);
-        assertThat(storage.deleted).containsExactly(r.objectKey());
+        assertThat(storage.deleted).containsExactly(r.getObjectKey());
     }
 
     @Test
     void replaceValidatesFileLikeUpload() {
         Receipt r = saved(null);
-        when(repository.findById(r.id())).thenReturn(Optional.of(r));
+        when(repository.findById(r.getId())).thenReturn(Optional.of(r));
         var file = new MockMultipartFile("file", "notes.txt", "text/plain", new byte[] {1});
 
-        assertThatThrownBy(() -> service.replaceImage(r.id(), file))
+        assertThatThrownBy(() -> service.replaceImage(r.getId(), file))
                 .isInstanceOf(InvalidReceiptException.class)
                 .hasMessage("Only JPG, PNG or HEIC images are allowed.");
         assertThat(storage.objects).isEmpty();
@@ -438,38 +438,38 @@ class ReceiptServiceTest {
     @Test
     void replaceRowUpdateFailureDeletesNewImageAndKeepsOld() {
         Receipt r = saved(null);
-        storage.store(r.objectKey(), "image/jpeg", new byte[] {1});
-        when(repository.findById(r.id())).thenReturn(Optional.of(r));
+        storage.store(r.getObjectKey(), "image/jpeg", new byte[] {1});
+        when(repository.findById(r.getId())).thenReturn(Optional.of(r));
         when(repository.replaceImage(any(), any(), any(), any(), any(Long.class), any()))
                 .thenThrow(new DataAccessResourceFailureException("db down"));
         var file = new MockMultipartFile("file", "b.jpg", "image/jpeg", new byte[] {2});
 
-        assertThatThrownBy(() -> service.replaceImage(r.id(), file))
+        assertThatThrownBy(() -> service.replaceImage(r.getId(), file))
                 .isInstanceOf(ReceiptStorageException.class)
                 .extracting(e -> ((ReceiptStorageException) e).userMessage())
                 .isEqualTo("Could not replace the photo.");
-        assertThat(storage.objects).containsOnlyKeys(r.objectKey());
+        assertThat(storage.objects).containsOnlyKeys(r.getObjectKey());
     }
 
     @Test
     void replaceRowGoneAfterStoreRemovesNewImageAndThrowsNotFound() {
         Receipt r = saved(null);
-        when(repository.findById(r.id())).thenReturn(Optional.of(r));
+        when(repository.findById(r.getId())).thenReturn(Optional.of(r));
         var file = new MockMultipartFile("file", "b.jpg", "image/jpeg", new byte[] {2});
 
-        assertThatThrownBy(() -> service.replaceImage(r.id(), file)).isInstanceOf(ReceiptNotFoundException.class);
+        assertThatThrownBy(() -> service.replaceImage(r.getId(), file)).isInstanceOf(ReceiptNotFoundException.class);
         assertThat(storage.objects).isEmpty();
     }
 
     @Test
     void replaceStillSucceedsWhenOldImageCannotBeDeleted() {
         Receipt r = saved(null);
-        when(repository.findById(r.id())).thenReturn(Optional.of(r));
-        when(repository.replaceImage(any(), any(), any(), any(), any(Long.class), any())).thenReturn(true);
+        when(repository.findById(r.getId())).thenReturn(Optional.of(r));
+        when(repository.replaceImage(any(), any(), any(), any(), any(Long.class), any())).thenReturn(1);
         storage.failDeletes = true;
         var file = new MockMultipartFile("file", "b.jpg", "image/jpeg", new byte[] {2});
 
-        assertThat(service.replaceImage(r.id(), file)).isNotNull();
+        assertThat(service.replaceImage(r.getId(), file)).isNotNull();
     }
 
     @Test

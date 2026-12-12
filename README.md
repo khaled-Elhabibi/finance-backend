@@ -1,6 +1,6 @@
 # finance-backend
 
-Spring Boot 4.2, Java 17, Maven. Receipt images live in a Google Cloud Storage bucket (or a local folder in dev). Receipt details live in PostgreSQL, with the schema managed by Flyway (`src/main/resources/db/migration`).
+Spring Boot 4.2, Java 17, Maven. Receipt images live in a Google Cloud Storage bucket (or a local folder in dev). Receipt details live in PostgreSQL, with the schema managed by Flyway (`src/main/resources/db/migration`). The code reads and writes it through Spring Data JPA entities; Flyway alone changes the schema, and Hibernate only validates the entities against it at startup (`ddl-auto=validate`), so a schema change always needs a new migration.
 
 ## Run locally
 

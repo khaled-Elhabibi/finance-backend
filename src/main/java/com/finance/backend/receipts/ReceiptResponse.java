@@ -17,8 +17,9 @@ public record ReceiptResponse(UUID id, String name, String fileName, String cont
     /** Money as a string ({@code "5.00"}), like the transactions API. */
     public record Transaction(UUID id, String totalAmount, String currency) {
 
-        static Transaction of(LinkedTransaction t) {
-            return t == null ? null : new Transaction(t.id(), t.totalAmount().setScale(2).toPlainString(), t.currency());
+        static Transaction of(com.finance.backend.transactions.Transaction t) {
+            return t == null ? null
+                    : new Transaction(t.getId(), t.getTotalAmount().setScale(2).toPlainString(), t.getCurrency());
         }
     }
 
@@ -34,7 +35,8 @@ public record ReceiptResponse(UUID id, String name, String fileName, String cont
     }
 
     static ReceiptResponse of(Receipt r) {
-        return new ReceiptResponse(r.id(), r.name() != null ? r.name() : r.fileName(), r.fileName(), r.contentType(),
-                r.sizeBytes(), r.uploadedAt(), r.updatedAt(), r.imageReplacedAt(), Transaction.of(r.transaction()));
+        return new ReceiptResponse(r.getId(), r.getName() != null ? r.getName() : r.getFileName(), r.getFileName(),
+                r.getContentType(), r.getSizeBytes(), r.getUploadedAt(), r.getUpdatedAt(), r.getImageReplacedAt(),
+                Transaction.of(r.getTransaction()));
     }
 }

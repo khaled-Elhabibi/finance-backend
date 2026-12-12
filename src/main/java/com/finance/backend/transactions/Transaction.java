@@ -3,9 +3,161 @@ package com.finance.backend.transactions;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 
-/** A saved transaction, as stored. Money is exact ({@code BigDecimal}, scale 2). */
-public record Transaction(UUID id, LocalDate occurredOn, String merchant, BigDecimal totalAmount, String currency,
-        UUID categoryId, String note, UUID receiptId, String source, Instant createdAt, Instant updatedAt) {
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+import org.springframework.data.domain.Persistable;
+
+import com.finance.backend.categories.Category;
+import com.finance.backend.receipts.Receipt;
+
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OneToOne;
+import jakarta.persistence.OrderBy;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
+import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
+
+/** A saved transaction. Money is exact ({@code BigDecimal}, scale 2). */
+@Entity
+@Table(name = "transactions")
+public class Transaction implements Persistable<UUID> {
+
+    @Id
+    private UUID id;
+
+    private LocalDate occurredOn;
+
+    private String merchant;
+
+    @Column(precision = 12, scale = 2)
+    private BigDecimal totalAmount;
+
+    /** ISO 4217 code, a {@code char(3)} column. */
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(length = 3)
+    private String currency;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "category_id")
+    private Category category;
+
+    private String note;
+
+    /** At most one transaction per receipt (unique key). Deleting the receipt sets this to null in the database. */
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "receipt_id", unique = true)
+    private Receipt receipt;
+
+    private String source;
+
+    private Instant createdAt;
+
+    private Instant updatedAt;
+
+    @OneToMany(mappedBy = "transaction", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("position")
+    private List<TransactionItem> items = new ArrayList<>();
+
+    /** Ids are assigned here, so Spring Data can't tell a new transaction from its id: without this, save() merges. */
+    @Transient
+    private boolean isNew = true;
+
+    protected Transaction() {
+    }
+
+    public Transaction(UUID id, LocalDate occurredOn, String merchant, BigDecimal totalAmount, String currency,
+            Category category, String note, Receipt receipt, String source, Instant createdAt, Instant updatedAt) {
+        this.id = id;
+        this.occurredOn = occurredOn;
+        this.merchant = merchant;
+        this.totalAmount = totalAmount;
+        this.currency = currency;
+        this.category = category;
+        this.note = note;
+        this.receipt = receipt;
+        this.source = source;
+        this.createdAt = createdAt.truncatedTo(ChronoUnit.MICROS);
+        this.updatedAt = updatedAt.truncatedTo(ChronoUnit.MICROS);
+    }
+
+    /** Adds a line after the existing ones. */
+    public void addItem(UUID itemId, String name, BigDecimal quantity, BigDecimal unitPrice) {
+        items.add(new TransactionItem(itemId, this, items.size(), name, quantity, unitPrice));
+    }
+
+    @Override
+    public UUID getId() {
+        return id;
+    }
+
+    public LocalDate getOccurredOn() {
+        return occurredOn;
+    }
+
+    public String getMerchant() {
+        return merchant;
+    }
+
+    public BigDecimal getTotalAmount() {
+        return totalAmount;
+    }
+
+    public String getCurrency() {
+        return currency;
+    }
+
+    public Category getCategory() {
+        return category;
+    }
+
+    public String getNote() {
+        return note;
+    }
+
+    /** The linked receipt's id, read from the proxy without loading the receipt. */
+    public UUID getReceiptId() {
+        return receipt == null ? null : receipt.getId();
+    }
+
+    public String getSource() {
+        return source;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
+    /** In entry order. */
+    public List<TransactionItem> getItems() {
+        return Collections.unmodifiableList(items);
+    }
+
+    @Override
+    public boolean isNew() {
+        return isNew;
+    }
+
+    @PostLoad
+    @PostPersist
+    void markNotNew() {
+        isNew = false;
+    }
 }
