@@ -12,7 +12,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -229,17 +236,43 @@ class TransactionEditApiTest {
                 .andExpect(jsonPath("$.category.slug").value("food_drink"));
     }
 
+    private static String receiptJson(UUID receipt) {
+        return ",\"receiptId\":\"" + receipt + "\"";
+    }
+
     @Test
-    void receiptCanStayOrBeUnlinkedButNotSwapped() throws Exception {
+    void receiptCanBeAttachedLater() throws Exception {
         UUID receipt = receipt();
-        UUID other = receipt();
+        String[] created = createCoffee(null);
+
+        update(created[0], created[1], edited(foodDrink, receiptJson(receipt), "[]"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.receiptId").value(receipt.toString()));
+
+        mvc.perform(get("/api/receipts/" + receipt))
+                .andExpect(jsonPath("$.transaction.id").value(created[0]));
+    }
+
+    @Test
+    void receiptCanBeSwappedAndTheOldOneIsUnlogged() throws Exception {
+        UUID a = receipt();
+        UUID b = receipt();
+        String[] created = createCoffee(a);
+
+        update(created[0], created[1], edited(foodDrink, receiptJson(b), "[]"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.receiptId").value(b.toString()));
+
+        mvc.perform(get("/api/receipts/" + a)).andExpect(jsonPath("$.transaction").doesNotExist());
+        mvc.perform(get("/api/receipts/" + b)).andExpect(jsonPath("$.transaction.id").value(created[0]));
+    }
+
+    @Test
+    void receiptCanStayOrBeUnlinked() throws Exception {
+        UUID receipt = receipt();
         String[] created = createCoffee(receipt);
 
-        update(created[0], created[1], edited(foodDrink, ",\"receiptId\":\"" + other + "\"", "[]"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.fieldErrors.receiptId").value("A different receipt can't be linked here."));
-
-        String etag = update(created[0], created[1], edited(foodDrink, ",\"receiptId\":\"" + receipt + "\"", "[]"))
+        String etag = update(created[0], created[1], edited(foodDrink, receiptJson(receipt), "[]"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.receiptId").value(receipt.toString()))
                 .andReturn().getResponse().getHeader("ETag");
@@ -252,6 +285,59 @@ class TransactionEditApiTest {
         mvc.perform(get("/api/receipts/" + receipt))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.transaction").doesNotExist());
+    }
+
+    @Test
+    void linkingAnUnknownReceiptGives400() throws Exception {
+        String[] created = createCoffee(null);
+
+        update(created[0], created[1], edited(foodDrink, receiptJson(UUID.randomUUID()), "[]"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.receiptId").value("This receipt no longer exists."));
+    }
+
+    @Test
+    void linkingAReceiptLoggedElsewhereGives409AndChangesNothing() throws Exception {
+        UUID a = receipt();
+        String[] t1 = createCoffee(a);
+        String[] t2 = createCoffee(null);
+
+        update(t2[0], t2[1], edited(groceries, receiptJson(a), "[]"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.transactionId").value(t1[0]));
+
+        mvc.perform(get("/api/transactions/" + t2[0]))
+                .andExpect(header().string("ETag", t2[1]))
+                .andExpect(jsonPath("$.category.slug").value("food_drink"))
+                .andExpect(jsonPath("$.receiptId").doesNotExist());
+        mvc.perform(get("/api/transactions/" + t1[0])).andExpect(jsonPath("$.receiptId").value(a.toString()));
+    }
+
+    @Test
+    void concurrentLinksOfOneReceiptGiveOne200AndOne409() throws Exception {
+        UUID receipt = receipt();
+        String[] t1 = createCoffee(null);
+        String[] t2 = createCoffee(null);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<Integer>> results = new ArrayList<>();
+            for (String[] t : List.of(t1, t2)) {
+                results.add(pool.submit(() -> {
+                    start.await();
+                    return update(t[0], t[1], edited(foodDrink, receiptJson(receipt), "[]"))
+                            .andReturn().getResponse().getStatus();
+                }));
+            }
+            start.countDown();
+            List<Integer> statuses = new ArrayList<>();
+            for (Future<Integer> f : results) {
+                statuses.add(f.get(30, TimeUnit.SECONDS));
+            }
+            assertThat(statuses).containsExactlyInAnyOrder(200, 409);
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test
