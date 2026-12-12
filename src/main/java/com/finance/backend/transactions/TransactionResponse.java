@@ -13,7 +13,7 @@ import com.finance.backend.categories.CategoryResponse;
 public record TransactionResponse(UUID id, LocalDate occurredOn, String merchant, String totalAmount, String currency,
         CategoryResponse category, @JsonInclude(JsonInclude.Include.NON_NULL) String note,
         @JsonInclude(JsonInclude.Include.NON_NULL) UUID receiptId, String source, List<Item> items,
-        Instant createdAt) {
+        Instant createdAt, Instant updatedAt) {
 
     public record Item(String name, String quantity, String unitPrice) {
     }
@@ -25,7 +25,7 @@ public record TransactionResponse(UUID id, LocalDate occurredOn, String merchant
                 t.getItems().stream()
                         .map(i -> new Item(i.getName(), quantity(i.getQuantity()), money(i.getUnitPrice())))
                         .toList(),
-                t.getCreatedAt());
+                t.getCreatedAt(), t.getUpdatedAt());
     }
 
     static String money(BigDecimal amount) {

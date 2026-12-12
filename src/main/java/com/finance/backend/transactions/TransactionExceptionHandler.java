@@ -40,6 +40,21 @@ public class TransactionExceptionHandler {
                 .body(new AlreadyLoggedResponse(e.getMessage(), e.transactionId()));
     }
 
+    @ExceptionHandler(TransactionNotFoundException.class)
+    ResponseEntity<ErrorResponse> notFound(TransactionNotFoundException e) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorResponse(e.getMessage()));
+    }
+
+    @ExceptionHandler(TransactionChangedException.class)
+    ResponseEntity<ErrorResponse> changed(TransactionChangedException e) {
+        return ResponseEntity.status(HttpStatus.PRECONDITION_FAILED).body(new ErrorResponse(e.getMessage()));
+    }
+
+    @ExceptionHandler(VersionRequiredException.class)
+    ResponseEntity<ErrorResponse> versionRequired(VersionRequiredException e) {
+        return ResponseEntity.status(HttpStatus.PRECONDITION_REQUIRED).body(new ErrorResponse(e.getMessage()));
+    }
+
     @ExceptionHandler(TransactionStorageException.class)
     ResponseEntity<ErrorResponse> storageFailed(TransactionStorageException e) {
         log.error("Transaction storage failed", e);
