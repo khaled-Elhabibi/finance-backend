@@ -6,6 +6,6 @@ import java.util.UUID;
 public record CategoryResponse(UUID id, String slug, String name, String color, String icon) {
 
     public static CategoryResponse of(Category c) {
-        return new CategoryResponse(c.id(), c.slug(), c.name(), c.color(), c.icon());
+        return new CategoryResponse(c.getId(), c.getSlug(), c.getName(), c.getColor(), c.getIcon());
     }
 }

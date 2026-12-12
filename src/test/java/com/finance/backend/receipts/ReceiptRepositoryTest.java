@@ -48,9 +48,9 @@ class ReceiptRepositoryTest {
 
         repository.insert(r);
 
-        Receipt found = repository.findById(r.id()).orElseThrow();
-        assertThat(found).isEqualTo(new Receipt(r.id(), r.objectKey(), r.fileName(), r.contentType(), r.sizeBytes(),
-                at.truncatedTo(ChronoUnit.MICROS)));
+        Receipt found = repository.findById(r.getId()).orElseThrow();
+        assertThat(found).usingRecursiveComparison().ignoringFields("isNew").isEqualTo(new Receipt(r.getId(),
+                r.getObjectKey(), r.getFileName(), r.getContentType(), r.getSizeBytes(), at.truncatedTo(ChronoUnit.MICROS)));
         assertThat(repository.findById(UUID.randomUUID())).isEmpty();
     }
 
@@ -60,7 +60,7 @@ class ReceiptRepositoryTest {
         Receipt newest = insert(DAY.plus(2, ChronoUnit.DAYS));
         Receipt middle = insert(DAY.plus(1, ChronoUnit.DAYS));
 
-        assertThat(ids(repository.findPage(null, 10))).containsExactly(newest.id(), middle.id(), oldest.id());
+        assertThat(ids(repository.findPage(null, 10))).containsExactly(newest.getId(), middle.getId(), oldest.getId());
     }
 
     @Test
@@ -71,9 +71,9 @@ class ReceiptRepositoryTest {
         }
         Receipt second = rows.get(1);
 
-        List<Receipt> page = repository.findPage(new ReceiptCursor(second.uploadedAt(), second.id()), 10);
+        List<Receipt> page = repository.findPage(new ReceiptCursor(second.getUploadedAt(), second.getId()), 10);
 
-        assertThat(ids(page)).containsExactly(rows.get(2).id(), rows.get(3).id(), rows.get(4).id());
+        assertThat(ids(page)).containsExactly(rows.get(2).getId(), rows.get(3).getId(), rows.get(4).getId());
     }
 
     @Test
@@ -86,18 +86,18 @@ class ReceiptRepositoryTest {
         Receipt last = first.get(1);
         insert(DAY.plus(10, ChronoUnit.HOURS));
 
-        List<Receipt> next = repository.findPage(new ReceiptCursor(last.uploadedAt(), last.id()), 2);
+        List<Receipt> next = repository.findPage(new ReceiptCursor(last.getUploadedAt(), last.getId()), 2);
 
-        assertThat(ids(next)).containsExactly(rows.get(2).id(), rows.get(3).id());
+        assertThat(ids(next)).containsExactly(rows.get(2).getId(), rows.get(3).getId());
     }
 
     @Test
     void sameUploadedAtSplitAcrossPages() {
-        List<UUID> all = List.of(insert(DAY).id(), insert(DAY).id(), insert(DAY).id());
+        List<UUID> all = List.of(insert(DAY).getId(), insert(DAY).getId(), insert(DAY).getId());
 
         List<Receipt> first = repository.findPage(null, 2);
         Receipt last = first.get(1);
-        List<Receipt> second = repository.findPage(new ReceiptCursor(last.uploadedAt(), last.id()), 2);
+        List<Receipt> second = repository.findPage(new ReceiptCursor(last.getUploadedAt(), last.getId()), 2);
 
         List<UUID> seen = new ArrayList<>(ids(first));
         seen.addAll(ids(second));
@@ -120,10 +120,10 @@ class ReceiptRepositoryTest {
     void newReceiptHasNoNameOrChanges() {
         Receipt r = insert(DAY);
 
-        Receipt found = repository.findById(r.id()).orElseThrow();
-        assertThat(found.name()).isNull();
-        assertThat(found.updatedAt()).isNull();
-        assertThat(found.imageReplacedAt()).isNull();
+        Receipt found = repository.findById(r.getId()).orElseThrow();
+        assertThat(found.getName()).isNull();
+        assertThat(found.getUpdatedAt()).isNull();
+        assertThat(found.getImageReplacedAt()).isNull();
     }
 
     @Test
@@ -131,54 +131,54 @@ class ReceiptRepositoryTest {
         Receipt r = insert(DAY);
         Instant at = DAY.plus(1, ChronoUnit.HOURS);
 
-        assertThat(repository.updateName(r.id(), "Carrefour, weekly shop", at)).isTrue();
+        assertThat(repository.updateName(r.getId(), "Carrefour, weekly shop", at)).isEqualTo(1);
 
-        Receipt found = repository.findById(r.id()).orElseThrow();
-        assertThat(found.name()).isEqualTo("Carrefour, weekly shop");
-        assertThat(found.updatedAt()).isEqualTo(at);
-        assertThat(found.imageReplacedAt()).isNull();
-        assertThat(found.fileName()).isEqualTo(r.fileName());
+        Receipt found = repository.findById(r.getId()).orElseThrow();
+        assertThat(found.getName()).isEqualTo("Carrefour, weekly shop");
+        assertThat(found.getUpdatedAt()).isEqualTo(at);
+        assertThat(found.getImageReplacedAt()).isNull();
+        assertThat(found.getFileName()).isEqualTo(r.getFileName());
     }
 
     @Test
     void updateNameUnknownIdReturnsFalse() {
-        assertThat(repository.updateName(UUID.randomUUID(), "x", DAY)).isFalse();
+        assertThat(repository.updateName(UUID.randomUUID(), "x", DAY)).isZero();
     }
 
     @Test
     void nameLongerThan100IsRejectedByTheDatabase() {
         Receipt r = insert(DAY);
 
-        assertThatThrownBy(() -> repository.updateName(r.id(), "a".repeat(101), DAY))
+        assertThatThrownBy(() -> repository.updateName(r.getId(), "a".repeat(101), DAY))
                 .isInstanceOf(org.springframework.dao.DataAccessException.class);
     }
 
     @Test
     void replaceImageUpdatesFileFieldsAndKeepsNameAndUploadDate() {
         Receipt r = insert(DAY);
-        repository.updateName(r.id(), "Lunch", DAY);
+        repository.updateName(r.getId(), "Lunch", DAY);
         Instant at = DAY.plus(2, ChronoUnit.HOURS);
 
-        assertThat(repository.replaceImage(r.id(), "receipts/2026/12/new.png", "IMG_4822.png", "image/png", 3_100_000,
-                at)).isTrue();
+        assertThat(repository.replaceImage(r.getId(), "receipts/2026/12/new.png", "IMG_4822.png", "image/png", 3_100_000,
+                at)).isEqualTo(1);
 
-        Receipt found = repository.findById(r.id()).orElseThrow();
-        assertThat(found).isEqualTo(new Receipt(r.id(), "receipts/2026/12/new.png", "IMG_4822.png", "image/png",
-                3_100_000, DAY, "Lunch", at, at));
+        Receipt found = repository.findById(r.getId()).orElseThrow();
+        assertThat(found).usingRecursiveComparison().ignoringFields("isNew").isEqualTo(new Receipt(r.getId(),
+                "receipts/2026/12/new.png", "IMG_4822.png", "image/png", 3_100_000, DAY, "Lunch", at, at));
     }
 
     @Test
     void replaceImageUnknownIdReturnsFalse() {
-        assertThat(repository.replaceImage(UUID.randomUUID(), "k", "f.jpg", "image/jpeg", 1, DAY)).isFalse();
+        assertThat(repository.replaceImage(UUID.randomUUID(), "k", "f.jpg", "image/jpeg", 1, DAY)).isZero();
     }
 
     @Test
     void deleteReturningKeyRemovesRow() {
         Receipt r = insert(DAY);
 
-        assertThat(repository.deleteReturningKey(r.id())).contains(r.objectKey());
-        assertThat(repository.findById(r.id())).isEmpty();
-        assertThat(repository.deleteReturningKey(r.id())).isEmpty();
+        assertThat(repository.deleteReturningKey(r.getId())).contains(r.getObjectKey());
+        assertThat(repository.findById(r.getId())).isEmpty();
+        assertThat(repository.deleteReturningKey(r.getId())).isEmpty();
     }
 
     private Receipt insert(Instant at) {
@@ -189,6 +189,6 @@ class ReceiptRepositoryTest {
     }
 
     private static List<UUID> ids(List<Receipt> rows) {
-        return rows.stream().map(Receipt::id).toList();
+        return rows.stream().map(Receipt::getId).toList();
     }
 }

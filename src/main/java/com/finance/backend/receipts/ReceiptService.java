@@ -90,7 +90,7 @@ public class ReceiptService {
         }
         boolean updated;
         try {
-            updated = repository.updateName(id, trimmed, now());
+            updated = repository.updateName(id, trimmed, now()) == 1;
         } catch (DataAccessException e) {
             throw new ReceiptStorageException("Renaming receipt " + id + " failed", e);
         }
@@ -113,7 +113,7 @@ public class ReceiptService {
         storage.store(key, contentType, readBytes(file));
         boolean updated;
         try {
-            updated = repository.replaceImage(id, key, file.getOriginalFilename(), contentType, file.getSize(), now);
+            updated = repository.replaceImage(id, key, file.getOriginalFilename(), contentType, file.getSize(), now) == 1;
         } catch (DataAccessException e) {
             removeOrphan(key);
             throw new ReceiptStorageException("Replacing the photo of " + id + " failed", REPLACE_FAILED, e);
@@ -122,7 +122,7 @@ public class ReceiptService {
             removeOrphan(key);
             throw new ReceiptNotFoundException();
         }
-        removeLeftover(current.objectKey(), id);
+        removeLeftover(current.getObjectKey(), id);
         return get(id);
     }
 
@@ -154,7 +154,7 @@ public class ReceiptService {
         String next = null;
         if (more) {
             Receipt last = page.get(page.size() - 1);
-            next = new ReceiptCursor(last.uploadedAt(), last.id()).encode();
+            next = new ReceiptCursor(last.getUploadedAt(), last.getId()).encode();
         }
         return new ReceiptPage(page.stream().map(ReceiptResponse::of).toList(), next);
     }
@@ -163,15 +163,15 @@ public class ReceiptService {
         Receipt receipt = find(id);
         byte[] data;
         try {
-            data = storage.read(receipt.objectKey()).orElse(null);
+            data = storage.read(receipt.getObjectKey()).orElse(null);
         } catch (ReceiptStorageException e) {
             throw new ReceiptStorageException(e.getMessage(), LOAD_FAILED, e);
         }
         if (data == null) {
-            log.warn("Receipt {} has a row but no image at {}", id, receipt.objectKey());
+            log.warn("Receipt {} has a row but no image at {}", id, receipt.getObjectKey());
             throw new ReceiptNotFoundException();
         }
-        return new ReceiptImage(receipt.contentType(), data);
+        return new ReceiptImage(receipt.getContentType(), data);
     }
 
     private Receipt find(UUID id) {

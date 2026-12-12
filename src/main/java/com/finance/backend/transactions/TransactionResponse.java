@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.finance.backend.categories.Category;
 import com.finance.backend.categories.CategoryResponse;
 
 /** Money is sent as strings ({@code "5.00"}) so no client ever reads it as a floating point number. */
@@ -19,11 +18,14 @@ public record TransactionResponse(UUID id, LocalDate occurredOn, String merchant
     public record Item(String name, String quantity, String unitPrice) {
     }
 
-    static TransactionResponse of(Transaction t, Category category, List<TransactionItem> items) {
-        return new TransactionResponse(t.id(), t.occurredOn(), t.merchant(), money(t.totalAmount()), t.currency(),
-                CategoryResponse.of(category), t.note(), t.receiptId(), t.source(),
-                items.stream().map(i -> new Item(i.name(), quantity(i.quantity()), money(i.unitPrice()))).toList(),
-                t.createdAt());
+    /** Reads the category and items: call while they are loaded (see {@link TransactionService#list}). */
+    static TransactionResponse of(Transaction t) {
+        return new TransactionResponse(t.getId(), t.getOccurredOn(), t.getMerchant(), money(t.getTotalAmount()),
+                t.getCurrency(), CategoryResponse.of(t.getCategory()), t.getNote(), t.getReceiptId(), t.getSource(),
+                t.getItems().stream()
+                        .map(i -> new Item(i.getName(), quantity(i.getQuantity()), money(i.getUnitPrice())))
+                        .toList(),
+                t.getCreatedAt());
     }
 
     static String money(BigDecimal amount) {

@@ -19,6 +19,6 @@ public class CategoryController {
     /** Active categories in picker order. */
     @GetMapping
     public List<CategoryResponse> list() {
-        return repository.findActive().stream().map(CategoryResponse::of).toList();
+        return repository.findByArchivedAtIsNullOrderByPositionAscNameAsc().stream().map(CategoryResponse::of).toList();
     }
 }
