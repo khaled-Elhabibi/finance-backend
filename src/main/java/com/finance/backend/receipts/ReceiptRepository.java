@@ -61,16 +61,44 @@ public interface ReceiptRepository extends JpaRepository<Receipt, UUID> {
     @Query("delete from Receipt r where r.id = :id")
     int deleteRow(UUID id);
 
-    /** Newest first. With a cursor, only receipts strictly after it in that order. */
-    default List<Receipt> findPage(ReceiptCursor after, int limit) {
-        return after == null ? findFirstPage(Limit.of(limit))
-                : findPageAfter(after.uploadedAt(), after.id(), Limit.of(limit));
+    /** Newest first, filtered by whether each receipt is logged. With a cursor, only receipts strictly after it. */
+    default List<Receipt> findPage(ReceiptFilter filter, ReceiptCursor after, int limit) {
+        Limit max = Limit.of(limit);
+        if (after == null) {
+            return switch (filter) {
+                case ALL -> findFirstPage(max);
+                case LINKED -> findFirstLinkedPage(max);
+                case UNLINKED -> findFirstUnlinkedPage(max);
+            };
+        }
+        return switch (filter) {
+            case ALL -> findPageAfter(after.uploadedAt(), after.id(), max);
+            case LINKED -> findLinkedPageAfter(after.uploadedAt(), after.id(), max);
+            case UNLINKED -> findUnlinkedPageAfter(after.uploadedAt(), after.id(), max);
+        };
     }
 
-    @Query("select r from Receipt r left join fetch r.transaction order by r.uploadedAt desc, r.id desc")
+    String LINKED = "exists (select 1 from Transaction t where t.receipt = r)";
+    String UNLINKED = "not exists (select 1 from Transaction t where t.receipt = r)";
+    String NEWEST_FIRST = " order by r.uploadedAt desc, r.id desc";
+    String SELECT = "select r from Receipt r left join fetch r.transaction";
+    String AFTER = "(r.uploadedAt, r.id) < (:at, :id)";
+
+    @Query(SELECT + NEWEST_FIRST)
     List<Receipt> findFirstPage(Limit limit);
 
-    @Query("select r from Receipt r left join fetch r.transaction where (r.uploadedAt, r.id) < (:at, :id)"
-            + " order by r.uploadedAt desc, r.id desc")
+    @Query(SELECT + " where " + AFTER + NEWEST_FIRST)
     List<Receipt> findPageAfter(Instant at, UUID id, Limit limit);
+
+    @Query(SELECT + " where " + LINKED + NEWEST_FIRST)
+    List<Receipt> findFirstLinkedPage(Limit limit);
+
+    @Query(SELECT + " where " + LINKED + " and " + AFTER + NEWEST_FIRST)
+    List<Receipt> findLinkedPageAfter(Instant at, UUID id, Limit limit);
+
+    @Query(SELECT + " where " + UNLINKED + NEWEST_FIRST)
+    List<Receipt> findFirstUnlinkedPage(Limit limit);
+
+    @Query(SELECT + " where " + UNLINKED + " and " + AFTER + NEWEST_FIRST)
+    List<Receipt> findUnlinkedPageAfter(Instant at, UUID id, Limit limit);
 }

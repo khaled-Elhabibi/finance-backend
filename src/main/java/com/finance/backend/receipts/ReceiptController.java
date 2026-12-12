@@ -37,8 +37,9 @@ public class ReceiptController {
 
     @GetMapping
     public ReceiptPage list(@RequestParam(defaultValue = "20") int pageSize,
-            @RequestParam(required = false) String pageToken) {
-        return service.list(pageSize, pageToken);
+            @RequestParam(required = false) String pageToken,
+            @RequestParam(required = false) Boolean linked) {
+        return service.list(pageSize, pageToken, ReceiptFilter.of(linked));
     }
 
     @GetMapping("/{id}")

@@ -137,7 +137,7 @@ public class ReceiptService {
         removeLeftover(key, id);
     }
 
-    public ReceiptPage list(int pageSize, String pageToken) {
+    public ReceiptPage list(int pageSize, String pageToken, ReceiptFilter filter) {
         if (pageSize < 1) {
             throw new InvalidReceiptException("Page size must be at least 1.");
         }
@@ -145,7 +145,7 @@ public class ReceiptService {
         ReceiptCursor after = pageToken == null ? null : ReceiptCursor.decode(pageToken);
         List<Receipt> rows;
         try {
-            rows = repository.findPage(after, size + 1);
+            rows = repository.findPage(filter, after, size + 1);
         } catch (DataAccessException e) {
             throw new ReceiptStorageException("Listing receipts failed", LOAD_FAILED, e);
         }
