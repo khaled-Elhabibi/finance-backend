@@ -1,8 +1,10 @@
 package com.finance.backend.transactions;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -105,6 +107,32 @@ public class TransactionService {
             });
         } catch (DataAccessException e) {
             throw new TransactionStorageException("Listing transactions failed", LOAD_FAILED, e);
+        }
+    }
+
+    /**
+     * What was spent in the range in {@code defaultCurrency}. Other currencies are only counted: amounts in
+     * different currencies are never added together.
+     */
+    public TransactionSummary summary(DateRange range, String defaultCurrency) {
+        try {
+            List<TransactionRepository.CurrencyTotal> totals = readOnlyTx.execute(
+                    status -> repository.totalsByCurrency(range.fromOrMin(), range.toOrMax()));
+            BigDecimal amount = BigDecimal.ZERO;
+            long count = 0;
+            List<TransactionSummary.CurrencyCount> others = new ArrayList<>();
+            for (TransactionRepository.CurrencyTotal total : totals) {
+                if (total.getCurrency().equals(defaultCurrency)) {
+                    amount = total.getAmount();
+                    count = total.getCount();
+                } else {
+                    others.add(new TransactionSummary.CurrencyCount(total.getCurrency(), total.getCount()));
+                }
+            }
+            return new TransactionSummary(range.from(), range.to(), defaultCurrency, TransactionResponse.money(amount),
+                    count, others);
+        } catch (DataAccessException e) {
+            throw new TransactionStorageException("Summing transactions failed", LOAD_FAILED, e);
         }
     }
 

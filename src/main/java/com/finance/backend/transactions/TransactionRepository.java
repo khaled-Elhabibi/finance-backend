@@ -1,5 +1,6 @@
 package com.finance.backend.transactions;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
@@ -37,6 +38,20 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
             + " where (t.occurredOn, t.createdAt, t.id) < (:on, :at, :id)"
             + " order by t.occurredOn desc, t.createdAt desc, t.id desc")
     List<Transaction> findPageAfter(LocalDate on, Instant at, UUID id, Limit limit);
+
+    /** The sum and count of one currency's transactions. */
+    interface CurrencyTotal {
+        String getCurrency();
+
+        long getCount();
+
+        BigDecimal getAmount();
+    }
+
+    /** Per currency, ordered by code: how many transactions fall in the inclusive range, and what they add up to. */
+    @Query("select t.currency as currency, count(t) as count, sum(t.totalAmount) as amount from Transaction t"
+            + " where t.occurredOn between :from and :to group by t.currency order by t.currency")
+    List<CurrencyTotal> totalsByCurrency(LocalDate from, LocalDate to);
 
     /** One transaction with its category and items, for the detail screen. */
     @Query("select t from Transaction t join fetch t.category left join fetch t.items where t.id = :id")

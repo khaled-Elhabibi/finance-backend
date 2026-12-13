@@ -48,6 +48,16 @@ public class TransactionController {
         return service.list(pageSize, pageToken);
     }
 
+    /**
+     * The total spent between {@code from} and {@code to} (both optional, inclusive, {@code YYYY-MM-DD}) in the
+     * default currency, with the other currencies counted. {@code 400} for a bad date or a reversed range.
+     */
+    @GetMapping("/summary")
+    public TransactionSummary summary(@RequestParam(required = false) String from,
+            @RequestParam(required = false) String to) {
+        return service.summary(DateRange.parse(from, to), options.defaultCurrency());
+    }
+
     /** Defaults for the Add transaction form. Categories come from {@code GET /api/categories}. */
     @GetMapping("/options")
     public TransactionOptions options() {
