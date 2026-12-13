@@ -3,6 +3,7 @@ package com.finance.backend.transactions;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Currency;
@@ -33,6 +34,8 @@ public class TransactionValidator {
     private static final Pattern MONEY = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
     /** Up to numeric(10,3). */
     private static final Pattern QUANTITY = Pattern.compile("\\d{1,7}(\\.\\d{1,3})?");
+    /** 24-hour {@code HH:mm}, as an {@code <input type="time">} sends it. */
+    private static final Pattern TIME = Pattern.compile("([01]\\d|2[0-3]):[0-5]\\d");
     private static final Pattern CURRENCY = Pattern.compile("[A-Z]{3}");
 
     static final String AMOUNT_MESSAGE = "Enter an amount above 0 with at most 2 decimals.";
@@ -48,6 +51,7 @@ public class TransactionValidator {
         Map<String, String> errors = new LinkedHashMap<>();
 
         LocalDate occurredOn = date(request.occurredOn(), errors);
+        LocalTime occurredTime = time(request.occurredTime(), errors);
         String merchant = requiredText(request.merchant(), MAX_MERCHANT, "merchant", "Enter where you bought it.",
                 errors);
         BigDecimal total = money(request.totalAmount(), "totalAmount", errors);
@@ -61,7 +65,7 @@ public class TransactionValidator {
         if (!errors.isEmpty()) {
             throw new TransactionValidationException(errors);
         }
-        return new NewTransaction(occurredOn, merchant, total, currency, categoryId, note, receiptId, items);
+        return new NewTransaction(occurredOn, occurredTime, merchant, total, currency, categoryId, note, receiptId, items);
     }
 
     /**
@@ -83,6 +87,22 @@ public class TransactionValidator {
             errors.put("occurredOn", "Enter a valid date.");
             return null;
         }
+    }
+
+    /**
+     * Optional. No future check here: without the user's time zone the server can't tell, and the date check above
+     * already bounds it; the form rejects a time later today with the browser's own clock.
+     */
+    private static LocalTime time(String value, Map<String, String> errors) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String trimmed = value.strip();
+        if (!TIME.matcher(trimmed).matches()) {
+            errors.put("occurredTime", "Enter a valid time.");
+            return null;
+        }
+        return LocalTime.parse(trimmed);
     }
 
     private static BigDecimal money(String value, String field, Map<String, String> errors) {

@@ -22,25 +22,33 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
     Optional<UUID> findIdByReceiptId(UUID receiptId);
 
     /**
-     * Newest first by transaction date, each with its category, dated within the range. With a cursor, only
+     * Newest first by transaction date, then time of day (an unknown time sorts as midnight, see
+     * {@link TransactionCursor#sortTime}), each with its category, dated within the range. With a cursor, only
      * transactions strictly after it in that order. Items are not fetched here: a collection fetch can't be limited
      * in SQL, see {@link #fetchItems}.
      */
     default List<Transaction> findPage(TransactionCursor after, DateRange range, int limit) {
         return after == null ? findFirstPage(range.fromOrMin(), range.toOrMax(), Limit.of(limit))
-                : findPageAfter(range.fromOrMin(), range.toOrMax(), after.occurredOn(), after.createdAt(), after.id(),
+                : findPageAfter(range.fromOrMin(), range.toOrMax(), after.occurredOn(), after.sortTime().toString(), after.createdAt(),
+                        after.id(),
                         Limit.of(limit));
     }
 
     @Query("select t from Transaction t join fetch t.category"
             + " where t.occurredOn between :from and :to"
-            + " order by t.occurredOn desc, t.createdAt desc, t.id desc")
+            + " order by t.occurredOn desc, coalesce(t.occurredTime, cast('00:00' as LocalTime)) desc, t.createdAt desc,"
+            + " t.id desc")
     List<Transaction> findFirstPage(LocalDate from, LocalDate to, Limit limit);
 
     @Query("select t from Transaction t join fetch t.category"
-            + " where t.occurredOn between :from and :to and (t.occurredOn, t.createdAt, t.id) < (:on, :at, :id)"
-            + " order by t.occurredOn desc, t.createdAt desc, t.id desc")
-    List<Transaction> findPageAfter(LocalDate from, LocalDate to, LocalDate on, Instant at, UUID id, Limit limit);
+            + " where t.occurredOn between :from and :to"
+            + " and (t.occurredOn, coalesce(t.occurredTime, cast('00:00' as LocalTime)), t.createdAt, t.id)"
+            + " < (:on, cast(:time as LocalTime), :at, :id)"
+            + " order by t.occurredOn desc, coalesce(t.occurredTime, cast('00:00' as LocalTime)) desc, t.createdAt desc,"
+            + " t.id desc")
+    /** {@code time} is {@code "HH:mm"}: sent as text so the JDBC time zone setting can't shift it. */
+    List<Transaction> findPageAfter(LocalDate from, LocalDate to, LocalDate on, String time, Instant at, UUID id,
+            Limit limit);
 
     /** The sum and count of one currency's transactions. */
     interface CurrencyTotal {

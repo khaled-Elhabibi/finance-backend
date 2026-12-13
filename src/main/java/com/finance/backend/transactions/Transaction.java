@@ -3,14 +3,17 @@ package com.finance.backend.transactions;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
+import org.hibernate.annotations.JdbcType;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+import org.hibernate.type.descriptor.jdbc.LocalTimeJdbcType;
 import org.springframework.data.domain.Persistable;
 
 import com.finance.backend.categories.Category;
@@ -40,6 +43,14 @@ public class Transaction implements Persistable<UUID> {
     private UUID id;
 
     private LocalDate occurredOn;
+
+    /**
+     * Wall-clock time of day, whole minutes; null when unknown. Bound as a plain {@code LocalTime}: the default
+     * binding shifts it by the JVM's offset from {@code hibernate.jdbc.time_zone}, so 14:32 would be stored as 12:32
+     * on a server running at UTC+2.
+     */
+    @JdbcType(LocalTimeJdbcType.class)
+    private LocalTime occurredTime;
 
     private String merchant;
 
@@ -79,10 +90,11 @@ public class Transaction implements Persistable<UUID> {
     protected Transaction() {
     }
 
-    public Transaction(UUID id, LocalDate occurredOn, String merchant, BigDecimal totalAmount, String currency,
+    public Transaction(UUID id, LocalDate occurredOn, LocalTime occurredTime, String merchant, BigDecimal totalAmount, String currency,
             Category category, String note, Receipt receipt, String source, Instant createdAt, Instant updatedAt) {
         this.id = id;
         this.occurredOn = occurredOn;
+        this.occurredTime = occurredTime;
         this.merchant = merchant;
         this.totalAmount = totalAmount;
         this.currency = currency;
@@ -98,9 +110,10 @@ public class Transaction implements Persistable<UUID> {
      * Replaces everything the user can edit. {@code source}, {@code createdAt} and the id stay. Items are not touched
      * here: see {@link #clearItems()}.
      */
-    public void update(LocalDate occurredOn, String merchant, BigDecimal totalAmount, String currency,
+    public void update(LocalDate occurredOn, LocalTime occurredTime, String merchant, BigDecimal totalAmount, String currency,
             Category category, String note, Receipt receipt, Instant updatedAt) {
         this.occurredOn = occurredOn;
+        this.occurredTime = occurredTime;
         this.merchant = merchant;
         this.totalAmount = totalAmount;
         this.currency = currency;
@@ -130,6 +143,11 @@ public class Transaction implements Persistable<UUID> {
 
     public LocalDate getOccurredOn() {
         return occurredOn;
+    }
+
+    /** Null when the time is unknown. */
+    public LocalTime getOccurredTime() {
+        return occurredTime;
     }
 
     public String getMerchant() {

@@ -93,7 +93,7 @@ class TransactionRepositoryTest {
     }
 
     private Transaction transaction(Receipt receipt) {
-        return new Transaction(UUID.randomUUID(), LocalDate.of(2026, 12, 11), "Shop", new BigDecimal("12345678.91"),
+        return new Transaction(UUID.randomUUID(), LocalDate.of(2026, 12, 11), null, "Shop", new BigDecimal("12345678.91"),
                 "EGP", category, null, receipt, "manual", AT, AT);
     }
 }
