@@ -4,14 +4,10 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 
 /**
- * An optional, inclusive range on the transaction date. A missing end is open: {@link #fromOrMin()} and
- * {@link #toOrMax()} give dates outside any real transaction, so queries never need nullable parameters (Postgres
- * can't infer their type).
+ * An optional, inclusive range on the transaction date: either end may be missing, and is then open. Queries turn it
+ * into a filter with {@link TransactionSpecifications#matching}.
  */
 public record DateRange(LocalDate from, LocalDate to) {
-
-    static final LocalDate MIN = LocalDate.of(1, 1, 1);
-    static final LocalDate MAX = LocalDate.of(9999, 12, 31);
 
     public static final DateRange ALL = new DateRange(null, null);
 
@@ -34,13 +30,5 @@ public record DateRange(LocalDate from, LocalDate to) {
         } catch (DateTimeParseException e) {
             throw new InvalidTransactionRequestException("Dates must look like 2026-12-31.");
         }
-    }
-
-    public LocalDate fromOrMin() {
-        return from == null ? MIN : from;
-    }
-
-    public LocalDate toOrMax() {
-        return to == null ? MAX : to;
     }
 }

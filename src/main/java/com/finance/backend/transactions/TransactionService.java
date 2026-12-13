@@ -96,7 +96,7 @@ public class TransactionService {
         TransactionCursor after = pageToken == null ? null : TransactionCursor.decode(pageToken);
         try {
             return readOnlyTx.execute(status -> {
-                List<Transaction> rows = repository.findPage(after, range, size + 1);
+                List<Transaction> rows = repository.findPage(TransactionSpecifications.matching(range), after, size + 1);
                 boolean more = rows.size() > size;
                 List<Transaction> page = more ? rows.subList(0, size) : rows;
                 String next = null;
@@ -120,17 +120,17 @@ public class TransactionService {
      */
     public TransactionSummary summary(DateRange range, String defaultCurrency) {
         try {
-            List<TransactionRepository.CurrencyTotal> totals = readOnlyTx.execute(
-                    status -> repository.totalsByCurrency(range.fromOrMin(), range.toOrMax()));
+            List<TransactionQueries.CurrencyTotal> totals = readOnlyTx.execute(
+                    status -> repository.totalsByCurrency(TransactionSpecifications.matching(range)));
             BigDecimal amount = BigDecimal.ZERO;
             long count = 0;
             List<TransactionSummary.CurrencyCount> others = new ArrayList<>();
-            for (TransactionRepository.CurrencyTotal total : totals) {
-                if (total.getCurrency().equals(defaultCurrency)) {
-                    amount = total.getAmount();
-                    count = total.getCount();
+            for (TransactionQueries.CurrencyTotal total : totals) {
+                if (total.currency().equals(defaultCurrency)) {
+                    amount = total.amount();
+                    count = total.count();
                 } else {
-                    others.add(new TransactionSummary.CurrencyCount(total.getCurrency(), total.getCount()));
+                    others.add(new TransactionSummary.CurrencyCount(total.currency(), total.count()));
                 }
             }
             return new TransactionSummary(range.from(), range.to(), defaultCurrency, TransactionResponse.money(amount),

@@ -19,7 +19,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.finance.backend.TestcontainersConfiguration;
 import com.jayway.jsonpath.JsonPath;
 
-/** FIN-24: the total for a period, and the list filtered to the same period, against a real Postgres. */
+/**
+ * FIN-24 / FIN-27: the total for a date range, and the list filtered to the same range, against a real Postgres.
+ */
 @SpringBootTest(properties = {"app.storage.type=local",
         "app.storage.local-dir=${java.io.tmpdir}/finance-receipts-test", "app.transactions.default-currency=EGP"})
 @AutoConfigureMockMvc
@@ -156,9 +158,59 @@ class TransactionSummaryApiTest {
     }
 
     @Test
+    void onlyStartDateKeepsThatDayOnwards() throws Exception {
+        add("2026-11-30", "1.00", "EGP");
+        add("2026-12-01", "2.00", "EGP");
+        add("2026-12-05", "3.00", "EGP");
+
+        mvc.perform(get("/api/transactions?from=2026-12-01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(2)))
+                .andExpect(jsonPath("$.items[0].occurredOn").value("2026-12-05"))
+                .andExpect(jsonPath("$.items[1].occurredOn").value("2026-12-01"));
+        mvc.perform(get("/api/transactions/summary?from=2026-12-01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.from").value("2026-12-01"))
+                .andExpect(jsonPath("$.to").doesNotExist())
+                .andExpect(jsonPath("$.amount").value("5.00"))
+                .andExpect(jsonPath("$.count").value(2));
+    }
+
+    @Test
+    void onlyEndDateKeepsUpToThatDay() throws Exception {
+        add("2026-11-30", "1.00", "EGP");
+        add("2026-12-01", "2.00", "EGP");
+        add("2026-12-05", "3.00", "EGP");
+
+        mvc.perform(get("/api/transactions?to=2026-12-01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(2)))
+                .andExpect(jsonPath("$.items[0].occurredOn").value("2026-12-01"))
+                .andExpect(jsonPath("$.items[1].occurredOn").value("2026-11-30"));
+        mvc.perform(get("/api/transactions/summary?to=2026-12-01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.from").doesNotExist())
+                .andExpect(jsonPath("$.to").value("2026-12-01"))
+                .andExpect(jsonPath("$.amount").value("3.00"))
+                .andExpect(jsonPath("$.count").value(2));
+    }
+
+    @Test
+    void sameStartAndEndDateIsOneDay() throws Exception {
+        add("2026-11-30", "1.00", "EGP");
+        add("2026-12-01", "2.00", "EGP");
+
+        mvc.perform(get("/api/transactions?from=2026-12-01&to=2026-12-01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].occurredOn").value("2026-12-01"));
+    }
+
+    @Test
     void listRejectsReversedRange() throws Exception {
         mvc.perform(get("/api/transactions?from=2026-12-31&to=2026-12-01"))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("The start date must be on or before the end date."));
     }
 
     @Test
