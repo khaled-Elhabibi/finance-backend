@@ -17,6 +17,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.finance.backend.TestcontainersConfiguration;
+import com.jayway.jsonpath.JsonPath;
 
 /** FIN-24: the total for a period, and the list filtered to the same period, against a real Postgres. */
 @SpringBootTest(properties = {"app.storage.type=local",
@@ -116,6 +117,48 @@ class TransactionSummaryApiTest {
                 .andExpect(jsonPath("$.count").value(2))
                 .andExpect(jsonPath("$.from").doesNotExist())
                 .andExpect(jsonPath("$.to").doesNotExist());
+    }
+
+    @Test
+    void listFiltersByRange() throws Exception {
+        add("2026-10-31", "1.00", "EGP");
+        add("2026-11-01", "2.00", "EGP");
+        add("2026-11-30", "3.00", "EGP");
+        add("2026-12-01", "4.00", "EGP");
+
+        mvc.perform(get("/api/transactions?from=2026-11-01&to=2026-11-30"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(2)))
+                .andExpect(jsonPath("$.items[0].occurredOn").value("2026-11-30"))
+                .andExpect(jsonPath("$.items[1].occurredOn").value("2026-11-01"))
+                .andExpect(jsonPath("$.nextPageToken").doesNotExist());
+    }
+
+    @Test
+    void filteredListPagesWithinRange() throws Exception {
+        add("2026-12-03", "1.00", "EGP");
+        add("2026-12-02", "2.00", "EGP");
+        add("2026-12-01", "3.00", "EGP");
+        add("2026-11-30", "4.00", "EGP");
+
+        String first = mvc.perform(get("/api/transactions?pageSize=2&" + DECEMBER))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(2)))
+                .andReturn().getResponse().getContentAsString();
+        String token = JsonPath.read(first, "$.nextPageToken");
+
+        mvc.perform(get("/api/transactions").param("pageSize", "2").param("pageToken", token)
+                        .param("from", "2026-12-01").param("to", "2026-12-31"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].occurredOn").value("2026-12-01"))
+                .andExpect(jsonPath("$.nextPageToken").doesNotExist());
+    }
+
+    @Test
+    void listRejectsReversedRange() throws Exception {
+        mvc.perform(get("/api/transactions?from=2026-12-31&to=2026-12-01"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

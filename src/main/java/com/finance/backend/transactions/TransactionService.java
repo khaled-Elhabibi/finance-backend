@@ -83,8 +83,11 @@ public class TransactionService {
         return transaction;
     }
 
-    /** Two queries per page whatever its size: the transactions with their categories, then all their items. */
-    public TransactionPage list(int pageSize, String pageToken) {
+    /**
+     * Two queries per page whatever its size: the transactions with their categories, then all their items. Only
+     * transactions dated within the range; send the same range with each page token.
+     */
+    public TransactionPage list(int pageSize, String pageToken, DateRange range) {
         if (pageSize < 1) {
             throw new InvalidTransactionRequestException("Page size must be at least 1.");
         }
@@ -92,7 +95,7 @@ public class TransactionService {
         TransactionCursor after = pageToken == null ? null : TransactionCursor.decode(pageToken);
         try {
             return readOnlyTx.execute(status -> {
-                List<Transaction> rows = repository.findPage(after, size + 1);
+                List<Transaction> rows = repository.findPage(after, range, size + 1);
                 boolean more = rows.size() > size;
                 List<Transaction> page = more ? rows.subList(0, size) : rows;
                 String next = null;

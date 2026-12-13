@@ -22,22 +22,25 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
     Optional<UUID> findIdByReceiptId(UUID receiptId);
 
     /**
-     * Newest first by transaction date, each with its category. With a cursor, only transactions strictly after it
-     * in that order. Items are not fetched here: a collection fetch can't be limited in SQL, see {@link #fetchItems}.
+     * Newest first by transaction date, each with its category, dated within the range. With a cursor, only
+     * transactions strictly after it in that order. Items are not fetched here: a collection fetch can't be limited
+     * in SQL, see {@link #fetchItems}.
      */
-    default List<Transaction> findPage(TransactionCursor after, int limit) {
-        return after == null ? findFirstPage(Limit.of(limit))
-                : findPageAfter(after.occurredOn(), after.createdAt(), after.id(), Limit.of(limit));
+    default List<Transaction> findPage(TransactionCursor after, DateRange range, int limit) {
+        return after == null ? findFirstPage(range.fromOrMin(), range.toOrMax(), Limit.of(limit))
+                : findPageAfter(range.fromOrMin(), range.toOrMax(), after.occurredOn(), after.createdAt(), after.id(),
+                        Limit.of(limit));
     }
 
     @Query("select t from Transaction t join fetch t.category"
+            + " where t.occurredOn between :from and :to"
             + " order by t.occurredOn desc, t.createdAt desc, t.id desc")
-    List<Transaction> findFirstPage(Limit limit);
+    List<Transaction> findFirstPage(LocalDate from, LocalDate to, Limit limit);
 
     @Query("select t from Transaction t join fetch t.category"
-            + " where (t.occurredOn, t.createdAt, t.id) < (:on, :at, :id)"
+            + " where t.occurredOn between :from and :to and (t.occurredOn, t.createdAt, t.id) < (:on, :at, :id)"
             + " order by t.occurredOn desc, t.createdAt desc, t.id desc")
-    List<Transaction> findPageAfter(LocalDate on, Instant at, UUID id, Limit limit);
+    List<Transaction> findPageAfter(LocalDate from, LocalDate to, LocalDate on, Instant at, UUID id, Limit limit);
 
     /** The sum and count of one currency's transactions. */
     interface CurrencyTotal {

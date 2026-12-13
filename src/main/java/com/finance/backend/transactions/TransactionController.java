@@ -42,10 +42,12 @@ public class TransactionController {
                 .body(saved);
     }
 
+    /** Newest first; {@code from} / {@code to} (optional, inclusive) keep only transactions dated in between. */
     @GetMapping
     public TransactionPage list(@RequestParam(defaultValue = "20") int pageSize,
-            @RequestParam(required = false) String pageToken) {
-        return service.list(pageSize, pageToken);
+            @RequestParam(required = false) String pageToken, @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to) {
+        return service.list(pageSize, pageToken, DateRange.parse(from, to));
     }
 
     /**
