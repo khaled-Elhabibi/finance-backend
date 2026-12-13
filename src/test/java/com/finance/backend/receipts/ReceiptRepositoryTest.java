@@ -60,7 +60,7 @@ class ReceiptRepositoryTest {
         Receipt newest = insert(DAY.plus(2, ChronoUnit.DAYS));
         Receipt middle = insert(DAY.plus(1, ChronoUnit.DAYS));
 
-        assertThat(ids(repository.findPage(null, 10))).containsExactly(newest.getId(), middle.getId(), oldest.getId());
+        assertThat(ids(repository.findPage(ReceiptFilter.ALL, null, 10))).containsExactly(newest.getId(), middle.getId(), oldest.getId());
     }
 
     @Test
@@ -71,7 +71,7 @@ class ReceiptRepositoryTest {
         }
         Receipt second = rows.get(1);
 
-        List<Receipt> page = repository.findPage(new ReceiptCursor(second.getUploadedAt(), second.getId()), 10);
+        List<Receipt> page = repository.findPage(ReceiptFilter.ALL, new ReceiptCursor(second.getUploadedAt(), second.getId()), 10);
 
         assertThat(ids(page)).containsExactly(rows.get(2).getId(), rows.get(3).getId(), rows.get(4).getId());
     }
@@ -82,11 +82,11 @@ class ReceiptRepositoryTest {
         for (int i = 4; i >= 1; i--) {
             rows.add(insert(DAY.plus(i, ChronoUnit.HOURS)));
         }
-        List<Receipt> first = repository.findPage(null, 2);
+        List<Receipt> first = repository.findPage(ReceiptFilter.ALL, null, 2);
         Receipt last = first.get(1);
         insert(DAY.plus(10, ChronoUnit.HOURS));
 
-        List<Receipt> next = repository.findPage(new ReceiptCursor(last.getUploadedAt(), last.getId()), 2);
+        List<Receipt> next = repository.findPage(ReceiptFilter.ALL, new ReceiptCursor(last.getUploadedAt(), last.getId()), 2);
 
         assertThat(ids(next)).containsExactly(rows.get(2).getId(), rows.get(3).getId());
     }
@@ -95,9 +95,9 @@ class ReceiptRepositoryTest {
     void sameUploadedAtSplitAcrossPages() {
         List<UUID> all = List.of(insert(DAY).getId(), insert(DAY).getId(), insert(DAY).getId());
 
-        List<Receipt> first = repository.findPage(null, 2);
+        List<Receipt> first = repository.findPage(ReceiptFilter.ALL, null, 2);
         Receipt last = first.get(1);
-        List<Receipt> second = repository.findPage(new ReceiptCursor(last.getUploadedAt(), last.getId()), 2);
+        List<Receipt> second = repository.findPage(ReceiptFilter.ALL, new ReceiptCursor(last.getUploadedAt(), last.getId()), 2);
 
         List<UUID> seen = new ArrayList<>(ids(first));
         seen.addAll(ids(second));
@@ -179,6 +179,61 @@ class ReceiptRepositoryTest {
         assertThat(repository.deleteReturningKey(r.getId())).contains(r.getObjectKey());
         assertThat(repository.findById(r.getId())).isEmpty();
         assertThat(repository.deleteReturningKey(r.getId())).isEmpty();
+    }
+
+    // ---- FIN-26
+
+    @Test
+    void findPageFiltersByLinked() {
+        Receipt oldest = insert(DAY);
+        Receipt middle = insert(DAY.plus(1, ChronoUnit.DAYS));
+        Receipt newest = insert(DAY.plus(2, ChronoUnit.DAYS));
+        UUID transaction = link(middle);
+
+        assertThat(ids(repository.findPage(ReceiptFilter.UNLINKED, null, 10)))
+                .containsExactly(newest.getId(), oldest.getId());
+        List<Receipt> linked = repository.findPage(ReceiptFilter.LINKED, null, 10);
+        assertThat(ids(linked)).containsExactly(middle.getId());
+        assertThat(linked.get(0).getTransaction().getId()).isEqualTo(transaction);
+        assertThat(ids(repository.findPage(ReceiptFilter.ALL, null, 10)))
+                .containsExactly(newest.getId(), middle.getId(), oldest.getId());
+    }
+
+    @Test
+    void unlinkedPageAfterACursorWhoseReceiptGotLinked() {
+        List<Receipt> rows = new ArrayList<>();
+        for (int i = 4; i >= 1; i--) {
+            rows.add(insert(DAY.plus(i, ChronoUnit.HOURS)));
+        }
+        List<Receipt> first = repository.findPage(ReceiptFilter.UNLINKED, null, 2);
+        Receipt r3 = first.get(1);
+        link(r3);
+
+        List<Receipt> next = repository.findPage(ReceiptFilter.UNLINKED,
+                new ReceiptCursor(r3.getUploadedAt(), r3.getId()), 10);
+
+        assertThat(ids(next)).containsExactly(rows.get(2).getId(), rows.get(3).getId());
+    }
+
+    @Test
+    void countByFilter() {
+        insert(DAY);
+        insert(DAY.plus(1, ChronoUnit.HOURS));
+        link(insert(DAY.plus(2, ChronoUnit.HOURS)));
+
+        assertThat(repository.count(ReceiptFilter.UNLINKED)).isEqualTo(2);
+        assertThat(repository.count(ReceiptFilter.LINKED)).isEqualTo(1);
+        assertThat(repository.count(ReceiptFilter.ALL)).isEqualTo(3);
+    }
+
+    private UUID link(Receipt receipt) {
+        UUID id = UUID.randomUUID();
+        UUID category = jdbc.sql("select id from categories where slug = 'food_drink'").query(UUID.class).single();
+        jdbc.sql("insert into transactions (id, occurred_on, merchant, total_amount, currency, category_id,"
+                + " receipt_id, created_at, updated_at) values (:id, current_date, 'x', 1, 'EGP', :cat,"
+                + " :receipt, now(), now())").param("id", id).param("cat", category)
+                .param("receipt", receipt.getId()).update();
+        return id;
     }
 
     private Receipt insert(Instant at) {

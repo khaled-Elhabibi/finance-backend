@@ -129,30 +129,40 @@ public class TransactionService {
         }
         NewTransaction input = validator.validate(request);
         try {
-            return tx.execute(status -> {
-                Transaction transaction = repository.findForUpdate(id).orElseThrow(TransactionNotFoundException::new);
-                if (!TransactionVersion.matches(ifMatch, transaction.getUpdatedAt())) {
-                    throw new TransactionChangedException();
-                }
-                Category category = checkUpdateReferences(transaction, input);
-                Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-                if (!now.isAfter(transaction.getUpdatedAt())) {
-                    // Two saves within one microsecond (or a clock step back) must still give a new version.
-                    now = transaction.getUpdatedAt().plus(1, ChronoUnit.MICROS);
-                }
-                transaction.update(input.occurredOn(), input.merchant(), input.totalAmount(), input.currency(),
-                        category, input.note(), input.receiptId() == null ? null : transaction.getReceipt(), now);
-                transaction.clearItems();
-                repository.flush();
-                for (NewItem item : input.items()) {
-                    transaction.addItem(UUID.randomUUID(), item.name(), item.quantity(), item.unitPrice());
-                }
-                repository.flush();
-                return TransactionResponse.of(transaction);
-            });
+            try {
+                return updateLocked(id, ifMatch, input);
+            } catch (DataIntegrityViolationException e) {
+                // Lost a race with another save linking the same receipt.
+                throw alreadyLogged(input.receiptId(), e);
+            }
         } catch (DataAccessException e) {
             throw new TransactionStorageException("Updating a transaction failed", SAVE_FAILED, e);
         }
+    }
+
+    /** Locks, checks the version and the references, and writes, in one database transaction. */
+    private TransactionResponse updateLocked(UUID id, String ifMatch, NewTransaction input) {
+        return tx.execute(status -> {
+            Transaction transaction = repository.findForUpdate(id).orElseThrow(TransactionNotFoundException::new);
+            if (!TransactionVersion.matches(ifMatch, transaction.getUpdatedAt())) {
+                throw new TransactionChangedException();
+            }
+            References refs = checkUpdateReferences(transaction, input);
+            Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+            if (!now.isAfter(transaction.getUpdatedAt())) {
+                // Two saves within one microsecond (or a clock step back) must still give a new version.
+                now = transaction.getUpdatedAt().plus(1, ChronoUnit.MICROS);
+            }
+            transaction.update(input.occurredOn(), input.merchant(), input.totalAmount(), input.currency(),
+                    refs.category(), input.note(), refs.receipt(), now);
+            transaction.clearItems();
+            repository.flush();
+            for (NewItem item : input.items()) {
+                transaction.addItem(UUID.randomUUID(), item.name(), item.quantity(), item.unitPrice());
+            }
+            repository.flush();
+            return TransactionResponse.of(transaction);
+        });
     }
 
     /** Deletes the transaction and its items. A linked receipt stays, and is no longer logged. */
@@ -168,11 +178,14 @@ public class TransactionService {
         }
     }
 
+    private record References(Category category, Receipt receipt) {
+    }
+
     /**
      * On edit the category may be the transaction's current one even if it was archived since, or any active one.
-     * The receipt may stay or be unlinked, never swapped for another: linking is out of scope.
+     * The receipt may stay, be unlinked, or be swapped for another one that exists and isn't logged yet.
      */
-    private Category checkUpdateReferences(Transaction transaction, NewTransaction input) {
+    private References checkUpdateReferences(Transaction transaction, NewTransaction input) {
         Map<String, String> errors = new LinkedHashMap<>();
         UUID currentCategory = transaction.getCategory().getId();
         Category category = categories.findById(input.categoryId())
@@ -181,13 +194,23 @@ public class TransactionService {
         if (category == null) {
             errors.put("categoryId", "Choose a category.");
         }
-        if (input.receiptId() != null && !input.receiptId().equals(transaction.getReceiptId())) {
-            errors.put("receiptId", "A different receipt can't be linked here.");
+        UUID receiptId = input.receiptId();
+        boolean linking = receiptId != null && !receiptId.equals(transaction.getReceiptId());
+        if (linking) {
+            if (!receipts.existsById(receiptId)) {
+                errors.put("receiptId", "This receipt no longer exists.");
+            } else if (errors.isEmpty()) {
+                repository.findIdByReceiptId(receiptId).ifPresent(existing -> {
+                    throw new ReceiptAlreadyLoggedException(existing);
+                });
+            }
         }
         if (!errors.isEmpty()) {
             throw new TransactionValidationException(errors);
         }
-        return category;
+        Receipt receipt = receiptId == null ? null
+                : linking ? receipts.getReferenceById(receiptId) : transaction.getReceipt();
+        return new References(category, receipt);
     }
 
     /** The checks that need the database: an active category, and a receipt that exists and isn't logged yet. */

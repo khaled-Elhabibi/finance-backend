@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -82,7 +83,7 @@ class ReceiptControllerTest {
 
     @Test
     void listReturnsPageWithoutNullToken() throws Exception {
-        given(service.list(20, null)).willReturn(new ReceiptPage(List.of(new ReceiptResponse(
+        given(service.list(20, null, ReceiptFilter.ALL)).willReturn(new ReceiptPage(List.of(new ReceiptResponse(
                 ID, "receipt_0912.jpg", "image/jpeg", 1, Instant.parse("2026-12-09T10:15:30Z"))), null));
 
         mockMvc.perform(get("/api/receipts"))
@@ -94,7 +95,7 @@ class ReceiptControllerTest {
 
     @Test
     void listPassesPageSizeAndToken() throws Exception {
-        given(service.list(5, "abc")).willReturn(new ReceiptPage(List.of(), "next"));
+        given(service.list(5, "abc", ReceiptFilter.ALL)).willReturn(new ReceiptPage(List.of(), "next"));
 
         mockMvc.perform(get("/api/receipts").param("pageSize", "5").param("pageToken", "abc"))
                 .andExpect(status().isOk())
@@ -103,7 +104,7 @@ class ReceiptControllerTest {
 
     @Test
     void listInvalidReturns400() throws Exception {
-        given(service.list(20, "bad")).willThrow(new InvalidReceiptException("Invalid page token."));
+        given(service.list(20, "bad", ReceiptFilter.ALL)).willThrow(new InvalidReceiptException("Invalid page token."));
 
         mockMvc.perform(get("/api/receipts").param("pageToken", "bad"))
                 .andExpect(status().isBadRequest())
@@ -112,12 +113,53 @@ class ReceiptControllerTest {
 
     @Test
     void listStorageFailureReturns502WithLoadMessage() throws Exception {
-        given(service.list(20, null)).willThrow(
+        given(service.list(20, null, ReceiptFilter.ALL)).willThrow(
                 new ReceiptStorageException("db down", "Could not load receipts.", new RuntimeException()));
 
         mockMvc.perform(get("/api/receipts"))
                 .andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.message").value("Could not load receipts."));
+    }
+
+    @Test
+    void listPassesLinkedFilter() throws Exception {
+        given(service.list(20, null, ReceiptFilter.UNLINKED)).willReturn(new ReceiptPage(List.of(), null));
+
+        mockMvc.perform(get("/api/receipts").param("linked", "false")).andExpect(status().isOk());
+
+        verify(service).list(20, null, ReceiptFilter.UNLINKED);
+    }
+
+    @Test
+    void listWithoutLinkedListsAll() throws Exception {
+        given(service.list(20, null, ReceiptFilter.ALL)).willReturn(new ReceiptPage(List.of(), null));
+
+        mockMvc.perform(get("/api/receipts")).andExpect(status().isOk());
+
+        verify(service).list(20, null, ReceiptFilter.ALL);
+    }
+
+    @Test
+    void listRejectsABadLinkedValue() throws Exception {
+        mockMvc.perform(get("/api/receipts").param("linked", "maybe")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void countReturnsUnlinkedCount() throws Exception {
+        given(service.count(ReceiptFilter.UNLINKED)).willReturn(new ReceiptCount(3));
+
+        mockMvc.perform(get("/api/receipts/count").param("linked", "false"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(3));
+    }
+
+    @Test
+    void countIsNotMistakenForAReceiptId() throws Exception {
+        given(service.count(ReceiptFilter.UNLINKED)).willReturn(new ReceiptCount(0));
+
+        mockMvc.perform(get("/api/receipts/count").param("linked", "false")).andExpect(status().isOk());
+
+        verify(service, never()).get(any());
     }
 
     @Test

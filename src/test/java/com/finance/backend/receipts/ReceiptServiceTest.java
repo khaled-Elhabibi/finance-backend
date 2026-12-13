@@ -184,17 +184,17 @@ class ReceiptServiceTest {
 
     @Test
     void listAsksForPageSizePlusOne() {
-        service.list(20, null);
+        service.list(20, null, ReceiptFilter.ALL);
 
-        verify(repository).findPage(null, 21);
+        verify(repository).findPage(ReceiptFilter.ALL, null, 21);
     }
 
     @Test
     void listReturnsTokenWhenMoreRows() {
         List<Receipt> rows = rows(21);
-        when(repository.findPage(null, 21)).thenReturn(rows);
+        when(repository.findPage(ReceiptFilter.ALL, null, 21)).thenReturn(rows);
 
-        ReceiptPage page = service.list(20, null);
+        ReceiptPage page = service.list(20, null, ReceiptFilter.ALL);
 
         assertThat(page.items()).hasSize(20);
         assertThat(page.items().get(19).id()).isEqualTo(rows.get(19).getId());
@@ -204,9 +204,9 @@ class ReceiptServiceTest {
 
     @Test
     void listOmitsTokenOnLastPage() {
-        when(repository.findPage(null, 21)).thenReturn(rows(5));
+        when(repository.findPage(ReceiptFilter.ALL, null, 21)).thenReturn(rows(5));
 
-        ReceiptPage page = service.list(20, null);
+        ReceiptPage page = service.list(20, null, ReceiptFilter.ALL);
 
         assertThat(page.items()).hasSize(5);
         assertThat(page.nextPageToken()).isNull();
@@ -215,22 +215,22 @@ class ReceiptServiceTest {
     @Test
     void listMapsRowsToResponses() {
         Receipt r = rows(1).get(0);
-        when(repository.findPage(null, 21)).thenReturn(List.of(r));
+        when(repository.findPage(ReceiptFilter.ALL, null, 21)).thenReturn(List.of(r));
 
-        assertThat(service.list(20, null).items()).containsExactly(
+        assertThat(service.list(20, null, ReceiptFilter.ALL).items()).containsExactly(
                 new ReceiptResponse(r.getId(), r.getFileName(), r.getContentType(), r.getSizeBytes(), r.getUploadedAt()));
     }
 
     @Test
     void pageSizeIsCappedAt100() {
-        service.list(500, null);
+        service.list(500, null, ReceiptFilter.ALL);
 
-        verify(repository).findPage(null, 101);
+        verify(repository).findPage(ReceiptFilter.ALL, null, 101);
     }
 
     @Test
     void rejectsPageSizeBelowOne() {
-        assertThatThrownBy(() -> service.list(0, null))
+        assertThatThrownBy(() -> service.list(0, null, ReceiptFilter.ALL))
                 .isInstanceOf(InvalidReceiptException.class)
                 .hasMessage("Page size must be at least 1.");
     }
@@ -239,16 +239,16 @@ class ReceiptServiceTest {
     void listPassesDecodedCursor() {
         var cursor = new ReceiptCursor(NOW, UUID.randomUUID());
 
-        service.list(20, cursor.encode());
+        service.list(20, cursor.encode(), ReceiptFilter.ALL);
 
-        verify(repository).findPage(cursor, 21);
+        verify(repository).findPage(ReceiptFilter.ALL, cursor, 21);
     }
 
     @Test
     void listWrapsDataAccessErrors() {
-        when(repository.findPage(null, 21)).thenThrow(new DataAccessResourceFailureException("db down"));
+        when(repository.findPage(ReceiptFilter.ALL, null, 21)).thenThrow(new DataAccessResourceFailureException("db down"));
 
-        assertThatThrownBy(() -> service.list(20, null))
+        assertThatThrownBy(() -> service.list(20, null, ReceiptFilter.ALL))
                 .isInstanceOf(ReceiptStorageException.class)
                 .extracting(e -> ((ReceiptStorageException) e).userMessage())
                 .isEqualTo("Could not load receipts.");
