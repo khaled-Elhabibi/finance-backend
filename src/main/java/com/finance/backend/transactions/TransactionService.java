@@ -75,8 +75,9 @@ public class TransactionService {
         Category category = checkReferences(input);
         Receipt receipt = input.receiptId() == null ? null : receipts.getReferenceById(input.receiptId());
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        Transaction transaction = new Transaction(UUID.randomUUID(), input.occurredOn(), input.merchant(),
-                input.totalAmount(), input.currency(), category, input.note(), receipt, SOURCE_MANUAL, now, now);
+        Transaction transaction = new Transaction(UUID.randomUUID(), input.occurredOn(), input.occurredTime(),
+                input.merchant(), input.totalAmount(), input.currency(), category, input.note(), receipt, SOURCE_MANUAL,
+                now, now);
         for (NewItem item : input.items()) {
             transaction.addItem(UUID.randomUUID(), item.name(), item.quantity(), item.unitPrice());
         }
@@ -101,7 +102,7 @@ public class TransactionService {
                 String next = null;
                 if (more) {
                     Transaction last = page.get(page.size() - 1);
-                    next = new TransactionCursor(last.getOccurredOn(), last.getCreatedAt(), last.getId()).encode();
+                    next = TransactionCursor.after(last).encode();
                 }
                 if (!page.isEmpty()) {
                     repository.fetchItems(page);
@@ -184,8 +185,8 @@ public class TransactionService {
                 // Two saves within one microsecond (or a clock step back) must still give a new version.
                 now = transaction.getUpdatedAt().plus(1, ChronoUnit.MICROS);
             }
-            transaction.update(input.occurredOn(), input.merchant(), input.totalAmount(), input.currency(),
-                    refs.category(), input.note(), refs.receipt(), now);
+            transaction.update(input.occurredOn(), input.occurredTime(), input.merchant(), input.totalAmount(),
+                    input.currency(), refs.category(), input.note(), refs.receipt(), now);
             transaction.clearItems();
             repository.flush();
             for (NewItem item : input.items()) {

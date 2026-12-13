@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -28,7 +29,7 @@ class TransactionValidatorTest {
 
     private static CreateTransactionRequest request(String date, String merchant, String total, String currency,
             String category, String note, String receipt, List<Item> items) {
-        return new CreateTransactionRequest(date, merchant, total, currency, category, note, receipt, items);
+        return new CreateTransactionRequest(date, null, merchant, total, currency, category, note, receipt, items);
     }
 
     private static CreateTransactionRequest valid() {
@@ -83,6 +84,28 @@ class TransactionValidatorTest {
                 .containsEntry("occurredOn", "Date can't be in the future.");
         assertThat(errors(request("12/11/2026", "Cafe", "1", "EGP", CATEGORY, null, null, null)))
                 .containsEntry("occurredOn", "Enter a valid date.");
+    }
+
+    private CreateTransactionRequest withTime(String time) {
+        return new CreateTransactionRequest("2026-12-11", time, "Cafe", "1", "EGP", CATEGORY, null, null, null);
+    }
+
+    @Test
+    void timeIsOptional() {
+        assertThat(validator.validate(withTime(null)).occurredTime()).isNull();
+        assertThat(validator.validate(withTime("  ")).occurredTime()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"00:00", "09:05", " 14:32 ", "23:59"})
+    void acceptsTimes(String time) {
+        assertThat(validator.validate(withTime(time)).occurredTime()).isEqualTo(LocalTime.parse(time.strip()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"24:00", "9:05", "14:60", "14:32:10", "2pm", "14.32"})
+    void rejectsBadTimes(String time) {
+        assertThat(errors(withTime(time))).containsEntry("occurredTime", "Enter a valid time.");
     }
 
     @Test

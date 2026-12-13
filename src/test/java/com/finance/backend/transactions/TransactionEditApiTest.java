@@ -77,7 +77,7 @@ class TransactionEditApiTest {
     }
 
     private static final String COFFEE = """
-            {"occurredOn":"2026-12-11","merchant":"Bean There","totalAmount":"5.00","currency":"EGP",
+            {"occurredOn":"2026-12-11","occurredTime":"08:45","merchant":"Bean There","totalAmount":"5.00","currency":"EGP",
              "categoryId":"%s","note":"Morning coffee"%s,
              "items":[{"name":"Flat white","quantity":"1","unitPrice":"3.00"},
                       {"name":"Croissant","quantity":"1","unitPrice":"1.50"}]}""";
@@ -119,6 +119,7 @@ class TransactionEditApiTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string("ETag", created[1]))
                 .andExpect(jsonPath("$.id").value(created[0]))
+                .andExpect(jsonPath("$.occurredTime").value("08:45"))
                 .andExpect(jsonPath("$.merchant").value("Bean There"))
                 .andExpect(jsonPath("$.totalAmount").value("5.00"))
                 .andExpect(jsonPath("$.category.slug").value("food_drink"))
@@ -168,6 +169,7 @@ class TransactionEditApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(created[0]))
                 .andExpect(jsonPath("$.occurredOn").value("2026-12-09"))
+                .andExpect(jsonPath("$.occurredTime").doesNotExist()) // sent without a time: cleared
                 .andExpect(jsonPath("$.merchant").value("Bean There Cafe"))
                 .andExpect(jsonPath("$.totalAmount").value("7.25"))
                 .andExpect(jsonPath("$.currency").value("USD"))

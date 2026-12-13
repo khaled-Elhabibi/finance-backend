@@ -13,6 +13,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -69,10 +71,14 @@ class TransactionApiTest {
     }
 
     private String body(String date, String merchant, String total, String receiptId) {
+        return body(date, null, merchant, total, receiptId);
+    }
+
+    private String body(String date, String time, String merchant, String total, String receiptId) {
         return """
-                {"occurredOn":"%s","merchant":"%s","totalAmount":"%s","currency":"EGP","categoryId":"%s"%s}"""
-                .formatted(date, merchant, total, foodDrink,
-                        receiptId == null ? "" : ",\"receiptId\":\"" + receiptId + "\"");
+                {"occurredOn":"%s"%s,"merchant":"%s","totalAmount":"%s","currency":"EGP","categoryId":"%s"%s}"""
+                .formatted(date, time == null ? "" : ",\"occurredTime\":\"" + time + "\"", merchant, total,
+                        foodDrink, receiptId == null ? "" : ",\"receiptId\":\"" + receiptId + "\"");
     }
 
     @Test
@@ -249,6 +255,48 @@ class TransactionApiTest {
                 .andExpect(jsonPath("$.items", hasSize(1)))
                 .andExpect(jsonPath("$.items[0].merchant").value("Oldest"))
                 .andExpect(jsonPath("$.nextPageToken").doesNotExist());
+    }
+
+    @Test
+    void savesAndReturnsTheTimeOnlyWhenGiven() throws Exception {
+        create(body("2026-12-11", "14:32", "Cafe", "5", null))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.occurredTime").value("14:32"));
+        // Stored as the wall-clock time sent, whatever the server's or JDBC's time zone.
+        assertThat(jdbc.sql("select occurred_time::text from transactions").query(String.class).single())
+                .isEqualTo("14:32:00");
+        create(body("2026-12-11", "Kiosk", "5", null))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.occurredTime").doesNotExist());
+        create(body("2026-12-11", "25:00", "Cafe", "5", null))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.occurredTime").value("Enter a valid time."));
+    }
+
+    @Test
+    void listsLatestTimeFirstWithinADayAndUnknownTimesLastAcrossPages() throws Exception {
+        create(body("2026-12-10", "NoTime", "1", null)).andExpect(status().isCreated());
+        create(body("2026-12-10", "08:15", "Morning", "1", null)).andExpect(status().isCreated());
+        create(body("2026-12-10", "21:40", "Evening", "1", null)).andExpect(status().isCreated());
+        create(body("2026-12-10", "00:00", "Midnight", "1", null)).andExpect(status().isCreated());
+        create(body("2026-12-11", "07:00", "NextDay", "1", null)).andExpect(status().isCreated());
+
+        List<String> merchants = new ArrayList<>();
+        String token = null;
+        do {
+            var request = get("/api/transactions").param("pageSize", "2");
+            if (token != null) {
+                request.param("pageToken", token);
+            }
+            String page = mvc.perform(request).andExpect(status().isOk()).andReturn().getResponse()
+                    .getContentAsString();
+            merchants.addAll(JsonPath.read(page, "$.items[*].merchant"));
+            List<String> next = JsonPath.read(page, "$..nextPageToken");
+            token = next.isEmpty() ? null : next.get(0);
+        } while (token != null);
+
+        // An unknown time sorts as midnight; the tie with 00:00 goes to the newest entry.
+        assertThat(merchants).containsExactly("NextDay", "Evening", "Morning", "Midnight", "NoTime");
     }
 
     @Test
