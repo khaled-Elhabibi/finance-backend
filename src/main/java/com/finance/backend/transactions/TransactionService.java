@@ -140,6 +140,20 @@ public class TransactionService {
         }
     }
 
+    /**
+     * FIN-30: what was spent per week (Saturday to Friday) and per day in the range, in {@code defaultCurrency}; other
+     * currencies are only counted.
+     */
+    public TransactionGroupTotals groupTotals(DateRange range, String defaultCurrency) {
+        try {
+            List<TransactionQueries.DayCurrencyTotal> rows = readOnlyTx.execute(
+                    status -> repository.totalsByDay(TransactionSpecifications.matching(range)));
+            return WeekGrouping.group(rows, range, defaultCurrency);
+        } catch (DataAccessException e) {
+            throw new TransactionStorageException("Summing transactions per day failed", LOAD_FAILED, e);
+        }
+    }
+
     /** One transaction with its category (even an archived one) and items. */
     public TransactionResponse get(UUID id) {
         try {

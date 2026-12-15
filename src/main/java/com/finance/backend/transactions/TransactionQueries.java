@@ -1,6 +1,7 @@
 package com.finance.backend.transactions;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 import org.springframework.data.jpa.domain.Specification;
@@ -24,5 +25,14 @@ public interface TransactionQueries {
     List<CurrencyTotal> totalsByCurrency(Specification<Transaction> filter);
 
     record CurrencyTotal(String currency, long count, BigDecimal amount) {
+    }
+
+    /**
+     * How many transactions match {@code filter} and what they add up to, per day and currency, newest day first and
+     * then by currency code. Days with no transactions are absent.
+     */
+    List<DayCurrencyTotal> totalsByDay(Specification<Transaction> filter);
+
+    record DayCurrencyTotal(LocalDate date, String currency, long count, BigDecimal amount) {
     }
 }
