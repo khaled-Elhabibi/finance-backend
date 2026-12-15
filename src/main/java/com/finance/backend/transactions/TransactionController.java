@@ -60,6 +60,16 @@ public class TransactionController {
         return service.summary(DateRange.parse(from, to), options.defaultCurrency());
     }
 
+    /**
+     * FIN-30: totals per week (Saturday to Friday) with the days inside, newest first, between {@code from} and
+     * {@code to} (both optional, inclusive). Same range rules and {@code 400}s as the list.
+     */
+    @GetMapping("/totals")
+    public TransactionGroupTotals totals(@RequestParam(required = false) String from,
+            @RequestParam(required = false) String to) {
+        return service.groupTotals(DateRange.parse(from, to), options.defaultCurrency());
+    }
+
     /** Defaults for the Add transaction form. Categories come from {@code GET /api/categories}. */
     @GetMapping("/options")
     public TransactionOptions options() {

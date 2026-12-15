@@ -71,6 +71,26 @@ class TransactionQueriesImpl implements TransactionQueries {
                 .toList();
     }
 
+    @Override
+    public List<DayCurrencyTotal> totalsByDay(Specification<Transaction> filter) {
+        CriteriaBuilder cb = em.getCriteriaBuilder();
+        CriteriaQuery<Tuple> query = cb.createTupleQuery();
+        Root<Transaction> t = query.from(Transaction.class);
+        Expression<LocalDate> on = t.get("occurredOn");
+        Expression<String> currency = t.get("currency");
+        Expression<Long> count = cb.count(t);
+        Expression<BigDecimal> amount = cb.sum(t.<BigDecimal>get("totalAmount"));
+
+        Predicate filtered = filter.toPredicate(t, query, cb);
+        if (filtered != null) {
+            query.where(filtered);
+        }
+        query.multiselect(on, currency, count, amount).groupBy(on, currency).orderBy(cb.desc(on), cb.asc(currency));
+        return em.createQuery(query).getResultList().stream()
+                .map(row -> new DayCurrencyTotal(row.get(on), row.get(currency), row.get(count), row.get(amount)))
+                .toList();
+    }
+
     /**
      * The time of day, or midnight when unknown. The literal is sent as text and cast in SQL, so the JDBC time zone
      * setting can't shift it (see {@link Transaction}'s {@code occurredTime}).
