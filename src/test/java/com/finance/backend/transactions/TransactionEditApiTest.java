@@ -35,8 +35,10 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import com.finance.backend.TestcontainersConfiguration;
 import com.jayway.jsonpath.JsonPath;
+import com.finance.backend.auth.SignedIn;
 
 /** FIN-25: view, edit and delete a transaction, against a real Postgres. */
+@SignedIn
 @SpringBootTest(properties = {"app.storage.type=local",
         "app.storage.local-dir=${java.io.tmpdir}/finance-receipts-test", "app.transactions.default-currency=EGP"})
 @AutoConfigureMockMvc

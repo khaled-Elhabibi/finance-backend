@@ -18,10 +18,12 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.finance.backend.TestcontainersConfiguration;
 import com.jayway.jsonpath.JsonPath;
+import com.finance.backend.auth.SignedIn;
 
 /**
  * FIN-24 / FIN-27: the total for a date range, and the list filtered to the same range, against a real Postgres.
  */
+@SignedIn
 @SpringBootTest(properties = {"app.storage.type=local",
         "app.storage.local-dir=${java.io.tmpdir}/finance-receipts-test", "app.transactions.default-currency=EGP"})
 @AutoConfigureMockMvc

@@ -18,6 +18,15 @@ psql postgres -c "create role finance login password 'finance'"
 createdb -O finance finance
 ```
 
+Set the sign-in user (see [Sign-in](#sign-in)) in a git-ignored `application-local.yml` next to `pom.xml`:
+
+```yaml
+app:
+  auth:
+    username: me
+    password-hash: "{bcrypt}$2y$10$..."
+```
+
 Then:
 
 ```bash
@@ -42,6 +51,20 @@ Tests start a throwaway Postgres with Testcontainers, so Docker must be running:
 | `APP_STORAGE_TYPE` | `local` | `local` or `gcs` |
 | `RECEIPTS_BUCKET` | – | Bucket name when `gcs` |
 | `GCS_CREDENTIALS_FILE` | – | Service account key for local GCS use; leave empty on the VM |
+| `APP_AUTH_USERNAME` | – (required) | The one user who can sign in |
+| `APP_AUTH_PASSWORD_HASH` | – (required) | That user's `{bcrypt}` password hash, never the password itself |
+
+## Sign-in
+
+The app has one user (FIN-31), kept by Spring Security in an `InMemoryUserDetailsManager` built from `APP_AUTH_USERNAME` and `APP_AUTH_PASSWORD_HASH`. Make the hash with bcrypt; `htpasswd` ships with macOS. Put `{bcrypt}` in front of what it prints:
+
+```bash
+htpasswd -bnBC 12 "" 'your password' | tr -d ':\n'; echo
+```
+
+- Every `/api/**` call needs a session except `GET /api/ping` and `GET /actuator/health`; signed out, it gets `401`.
+- `POST /api/auth/signin` (form fields `username`, `password`) → `204` or `401`. `GET /api/auth/me` → the username. `POST /api/auth/signout` → `204`.
+- CSRF is on: every response sets an `XSRF-TOKEN` cookie, and non-GET requests send it back in the `X-XSRF-TOKEN` header.
 
 ## On the VM
 
@@ -69,6 +92,8 @@ Add the password to the backend's environment, next to the storage settings:
 DB_PASSWORD=<the generated password>
 APP_STORAGE_TYPE=gcs
 RECEIPTS_BUCKET=personal_finance_tracke
+APP_AUTH_USERNAME=<your username>
+APP_AUTH_PASSWORD_HASH={bcrypt}<the bcrypt hash>
 ```
 
 Flyway creates the tables on the backend's first start.
