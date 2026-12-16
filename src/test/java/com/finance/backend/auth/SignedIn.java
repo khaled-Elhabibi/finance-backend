@@ -15,6 +15,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.MockMvcBuilderCustomiz
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
+import com.finance.backend.config.SecurityConfig;
+
 /**
  * For API tests that aren't about auth: every MockMvc request runs as the signed-in user (per request, so it also
  * holds on other threads) and carries a valid CSRF
