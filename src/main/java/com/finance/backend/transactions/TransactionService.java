@@ -86,9 +86,9 @@ public class TransactionService {
 
     /**
      * Two queries per page whatever its size: the transactions with their categories, then all their items. Only
-     * transactions dated within the range; send the same range with each page token.
+     * transactions matching the filter; send the same filter with each page token.
      */
-    public TransactionPage list(int pageSize, String pageToken, DateRange range) {
+    public TransactionPage list(int pageSize, String pageToken, TransactionFilter filter) {
         if (pageSize < 1) {
             throw new InvalidTransactionRequestException("Page size must be at least 1.");
         }
@@ -96,7 +96,8 @@ public class TransactionService {
         TransactionCursor after = pageToken == null ? null : TransactionCursor.decode(pageToken);
         try {
             return readOnlyTx.execute(status -> {
-                List<Transaction> rows = repository.findPage(TransactionSpecifications.matching(range), after, size + 1);
+                List<Transaction> rows = repository.findPage(TransactionSpecifications.matching(filter), after,
+                        size + 1);
                 boolean more = rows.size() > size;
                 List<Transaction> page = more ? rows.subList(0, size) : rows;
                 String next = null;
@@ -115,13 +116,13 @@ public class TransactionService {
     }
 
     /**
-     * What was spent in the range in {@code defaultCurrency}. Other currencies are only counted: amounts in
-     * different currencies are never added together.
+     * What was spent in the matching transactions in {@code defaultCurrency}. Other currencies are only counted:
+     * amounts in different currencies are never added together.
      */
-    public TransactionSummary summary(DateRange range, String defaultCurrency) {
+    public TransactionSummary summary(TransactionFilter filter, String defaultCurrency) {
         try {
             List<TransactionQueries.CurrencyTotal> totals = readOnlyTx.execute(
-                    status -> repository.totalsByCurrency(TransactionSpecifications.matching(range)));
+                    status -> repository.totalsByCurrency(TransactionSpecifications.matching(filter)));
             BigDecimal amount = BigDecimal.ZERO;
             long count = 0;
             List<TransactionSummary.CurrencyCount> others = new ArrayList<>();
@@ -133,22 +134,22 @@ public class TransactionService {
                     others.add(new TransactionSummary.CurrencyCount(total.currency(), total.count()));
                 }
             }
-            return new TransactionSummary(range.from(), range.to(), defaultCurrency, TransactionResponse.money(amount),
-                    count, others);
+            return new TransactionSummary(filter.dates().from(), filter.dates().to(), defaultCurrency,
+                    TransactionResponse.money(amount), count, others);
         } catch (DataAccessException e) {
             throw new TransactionStorageException("Summing transactions failed", LOAD_FAILED, e);
         }
     }
 
     /**
-     * FIN-30: what was spent per week (Saturday to Friday) and per day in the range, in {@code defaultCurrency}; other
-     * currencies are only counted.
+     * FIN-30: what was spent per week (Saturday to Friday) and per day in the matching transactions, in
+     * {@code defaultCurrency}; other currencies are only counted.
      */
-    public TransactionGroupTotals groupTotals(DateRange range, String defaultCurrency) {
+    public TransactionGroupTotals groupTotals(TransactionFilter filter, String defaultCurrency) {
         try {
             List<TransactionQueries.DayCurrencyTotal> rows = readOnlyTx.execute(
-                    status -> repository.totalsByDay(TransactionSpecifications.matching(range)));
-            return WeekGrouping.group(rows, range, defaultCurrency);
+                    status -> repository.totalsByDay(TransactionSpecifications.matching(filter)));
+            return WeekGrouping.group(rows, filter.dates(), defaultCurrency);
         } catch (DataAccessException e) {
             throw new TransactionStorageException("Summing transactions per day failed", LOAD_FAILED, e);
         }
