@@ -8,6 +8,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -42,32 +43,32 @@ public class TransactionController {
                 .body(saved);
     }
 
-    /** Newest first; {@code from} / {@code to} (optional, inclusive) keep only transactions dated in between. */
+    /**
+     * Newest first, only those matching {@link TransactionFilterParams}. The page token doesn't hold the filter: send
+     * the same one with each token, and start without a token when it changes.
+     */
     @GetMapping
     public TransactionPage list(@RequestParam(defaultValue = "20") int pageSize,
-            @RequestParam(required = false) String pageToken, @RequestParam(required = false) String from,
-            @RequestParam(required = false) String to) {
-        return service.list(pageSize, pageToken, DateRange.parse(from, to));
+            @RequestParam(required = false) String pageToken, @ModelAttribute TransactionFilterParams filter) {
+        return service.list(pageSize, pageToken, filter.toFilter());
     }
 
     /**
-     * The total spent between {@code from} and {@code to} (both optional, inclusive, {@code YYYY-MM-DD}) in the
-     * default currency, with the other currencies counted. {@code 400} for a bad date or a reversed range.
+     * The total spent in the transactions matching the filter, in the default currency, with the other currencies
+     * counted. Same filters and {@code 400}s as the list.
      */
     @GetMapping("/summary")
-    public TransactionSummary summary(@RequestParam(required = false) String from,
-            @RequestParam(required = false) String to) {
-        return service.summary(DateRange.parse(from, to), options.defaultCurrency());
+    public TransactionSummary summary(@ModelAttribute TransactionFilterParams filter) {
+        return service.summary(filter.toFilter(), options.defaultCurrency());
     }
 
     /**
-     * FIN-30: totals per week (Saturday to Friday) with the days inside, newest first, between {@code from} and
-     * {@code to} (both optional, inclusive). Same range rules and {@code 400}s as the list.
+     * FIN-30: totals per week (Saturday to Friday) with the days inside, newest first, for the transactions
+     * matching the filter. Same filters and {@code 400}s as the list.
      */
     @GetMapping("/totals")
-    public TransactionGroupTotals totals(@RequestParam(required = false) String from,
-            @RequestParam(required = false) String to) {
-        return service.groupTotals(DateRange.parse(from, to), options.defaultCurrency());
+    public TransactionGroupTotals totals(@ModelAttribute TransactionFilterParams filter) {
+        return service.groupTotals(filter.toFilter(), options.defaultCurrency());
     }
 
     /** Defaults for the Add transaction form. Categories come from {@code GET /api/categories}. */

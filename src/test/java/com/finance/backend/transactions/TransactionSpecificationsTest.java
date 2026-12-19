@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -46,7 +47,7 @@ class TransactionSpecificationsTest {
     }
 
     private List<String> dates(DateRange range) {
-        return repository.findAll(TransactionSpecifications.matching(range)).stream()
+        return repository.findAll(TransactionSpecifications.matching(new TransactionFilter(range, Set.of()))).stream()
                 .map(t -> t.getOccurredOn().toString()).sorted().toList();
     }
 
