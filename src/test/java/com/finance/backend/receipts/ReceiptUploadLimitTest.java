@@ -7,12 +7,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ByteArrayResource;
-import org.springframework.http.HttpStatusCode;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.util.LinkedMultiValueMap;
-import org.springframework.web.client.RestClient;
 
 import com.finance.backend.TestcontainersConfiguration;
+import com.finance.backend.auth.BrowserSession;
 
 /** Runs a real server: multipart size limits are enforced by the container, not by MockMvc. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -33,15 +33,12 @@ class ReceiptUploadLimitTest {
             }
         });
 
-        var response = RestClient.create("http://localhost:" + port)
-                .post().uri("/api/receipts")
-                .contentType(MediaType.MULTIPART_FORM_DATA)
-                .body(parts)
-                .exchange((req, res) -> new Result(res.getStatusCode(), res.bodyTo(String.class)));
+        var browser = new BrowserSession(port);
+        browser.signIn("me", "test-password");
+        var response = browser.send(HttpMethod.POST, "/api/receipts",
+                spec -> spec.contentType(MediaType.MULTIPART_FORM_DATA).body(parts));
 
-        assertThat(response.status().value()).isEqualTo(400);
+        assertThat(response.status()).isEqualTo(400);
         assertThat(response.body()).contains("File is larger than 10 MB.");
     }
-
-    record Result(HttpStatusCode status, String body) {}
 }

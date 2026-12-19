@@ -33,6 +33,11 @@ server:
     max-swallow-size: 32MB
 
 app:
+  # FIN-31: the one user who can sign in. Required: set them in application-local.yml locally,
+  # in /etc/finance/finance.env on the VM. See README "Sign-in".
+  auth:
+    username: ${APP_AUTH_USERNAME}
+    password-hash: ${APP_AUTH_PASSWORD_HASH}
   transactions:
     # ISO 4217 code the Add transaction form starts with (no user settings yet).
     default-currency: ${DEFAULT_CURRENCY:EGP}

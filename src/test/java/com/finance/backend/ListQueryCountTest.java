@@ -27,11 +27,13 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.persistence.EntityManagerFactory;
+import com.finance.backend.auth.SignedIn;
 
 /**
  * No N+1: each list costs a fixed number of SQL statements per page, however many rows, links, items and categories
  * the page holds. Counted with Hibernate statistics around the real endpoints.
  */
+@SignedIn
 @SpringBootTest(properties = {"app.storage.type=local",
         "app.storage.local-dir=${java.io.tmpdir}/finance-receipts-test",
         "spring.jpa.properties.hibernate.generate_statistics=true"})

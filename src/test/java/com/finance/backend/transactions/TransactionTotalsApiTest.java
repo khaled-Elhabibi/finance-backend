@@ -17,8 +17,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.finance.backend.TestcontainersConfiguration;
+import com.finance.backend.auth.SignedIn;
 
 /** FIN-30: totals per week (Saturday to Friday) and per day, against a real Postgres. */
+@SignedIn
 @SpringBootTest(properties = {"app.storage.type=local",
         "app.storage.local-dir=${java.io.tmpdir}/finance-receipts-test", "app.transactions.default-currency=EGP"})
 @AutoConfigureMockMvc

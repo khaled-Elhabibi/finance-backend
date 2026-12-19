@@ -27,7 +27,9 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import com.finance.backend.auth.SignedIn;
 
+@SignedIn
 @WebMvcTest(ReceiptController.class)
 class ReceiptControllerTest {
 
